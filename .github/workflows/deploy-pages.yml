@@ -8,7 +8,7 @@ name: Deploy site to GitHub Pages
 on:
   push:
     branches: [main]
-    paths: ['LiveWeather/**', 'pipeline/**', '.github/workflows/deploy-pages.yml']
+    paths: ['LiveWeather/**', 'pipeline/**', 'tests/**', '.github/workflows/deploy-pages.yml']
   schedule:
     - cron: '7,37 * * * *'   # every 30 min (agencies issue every 3–6 h; intermediate advisories in between)
   workflow_dispatch:
@@ -23,7 +23,50 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test:
+    # The four logic suites and the browser smoke test (all APIs mocked) must
+    # pass before anything is published.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tests
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-python@v7   # the smoke test serves the site with python3 -m http.server
+        with:
+          python-version: '3.12'
+
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Logic suites
+        run: |
+          node pulse.test.mjs
+          node sun.test.mjs
+          node conditions.test.mjs
+          node moon.test.mjs
+
+      - name: Browser smoke test
+        run: node smoke.mjs ../smoke-out
+
+      - name: Keep smoke screenshots if it failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-out
+          path: smoke-out
+          retention-days: 7
+
   build:
+    needs: test
     # pinned: ubuntu-latest moves to Ubuntu 26 on 2026-10-19
     runs-on: ubuntu-24.04
     timeout-minutes: 15
