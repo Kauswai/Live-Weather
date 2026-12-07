@@ -179,7 +179,7 @@ A plain-language description of what the sky over the place should look like now
 ### Tropical cyclones (`hazards.js`)
 
 **Data.**
-- `pipeline/fetch_tropical.py` runs on every deploy and every 30 minutes. It writes `data/tropical.json`, which the site loads from its own origin, because the agencies' feeds don't send CORS headers.
+- `pipeline/fetch_tropical.py` runs on every deploy and every 30 minutes (started by an outside scheduler, see [../docs/refresh-scheduler.md](../docs/refresh-scheduler.md)). It writes `data/tropical.json`, which the site loads from its own origin, because the agencies' feeds don't send CORS headers. When the feed is more than 90 minutes old, the storm list says "may be out of date" in amber.
 - One record is built per storm. The official regional centre is primary where its data can be parsed:
   - NHC for AL/EP/CP;
   - JMA for the West Pacific;

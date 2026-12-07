@@ -217,7 +217,11 @@
         <span class="s-dist">${H.esc(H.fD(a.dNow))}<small>${thr[a.level] ? `<em class="thr t-${a.level}">${thr[a.level]}</em>` : H.dirName(Lb.bearing(loc.lat, loc.lon, a.cur.lat, a.cur.lon))}</small></span>
       </button></li>`;
     }).join('') : `<li class="muted sp-none">${st.data ? 'No active tropical cyclones worldwide right now.' : st.dataErr ? 'Tropical-cyclone feed unavailable (' + H.esc(st.dataErr) + ').' : 'Loading…'}</li>`;
-    $('#stormListNote').textContent = st.data?.generated ? `${an.length} active · feed ${H.ago(Date.parse(st.data.generated))}` : st.dataErr ? 'Feed unavailable' : 'Loading…';
+    // the feed is rebuilt every 30 min; past 90 min a trigger was missed, so say the list may be behind the agencies
+    const genAt = Date.parse(st.data?.generated || ''), stale = genAt > 0 && Date.now() - genAt > 90 * 60e3, note = $('#stormListNote');
+    note.textContent = genAt > 0 ? `${an.length} active · feed ${H.ago(genAt)}${stale ? ' · may be out of date' : ''}` : st.dataErr ? 'Feed unavailable' : 'Loading…';
+    note.classList.toggle('stale-feed', stale);
+    note.title = stale ? 'The storm feed normally refreshes every 30 minutes. Check the official agency for the latest advisory.' : '';
   }
 
   /* ----------------------------------------------------- intensity chart */

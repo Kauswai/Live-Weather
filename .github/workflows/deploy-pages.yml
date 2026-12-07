@@ -3,15 +3,18 @@ name: Deploy site to GitHub Pages
 # Publishes LiveWeather/ to GitHub Pages. Every run first collects active
 # tropical-cyclone data and local warnings (NHC, JMA, JTWC, IMD, GDACS, NDMA
 # SACHET) into LiveWeather/data/tropical.json, because those feeds don't send
-# CORS headers. The schedule keeps that file fresh between code pushes.
+# CORS headers. Between code pushes that file is refreshed every 30 minutes by an
+# outside scheduler (cron-job.org) calling the workflow_dispatch API; see
+# docs/refresh-scheduler.md. GitHub's own `schedule` stays as a backup, but GitHub
+# delays it heavily (runs came 6-24 h apart in Nov-Dec 2026).
 
 on:
   push:
     branches: [main]
     paths: ['LiveWeather/**', 'pipeline/**', '.github/workflows/deploy-pages.yml']
   schedule:
-    - cron: '7,37 * * * *'   # every 30 min (agencies issue every 3–6 h; intermediate advisories in between)
-  workflow_dispatch:
+    - cron: '7,37 * * * *'   # backup only: GitHub throttles this to every few hours
+  workflow_dispatch:         # the 30-minute refresh (external scheduler) and manual runs
 
 permissions:
   contents: read
