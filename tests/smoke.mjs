@@ -47,6 +47,8 @@ async function route(ctx, sc, hits) {
     const json = (body) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
     if (u.host === `127.0.0.1:${PORT}`) {
       if (u.pathname.endsWith('/data/tropical.json')) return json(F.tropical(sc.tc || sc.wx));
+      const ma = u.pathname.match(/\/data\/meteoalarm\/([a-z]{2})\.json$/);
+      if (ma) { hits.meteoalarm = (hits.meteoalarm || 0) + 1; return json(F.meteoalarm(ma[1])); }
       return r.continue();
     }
     switch (u.host) {
@@ -101,6 +103,11 @@ for (const sc of SCENARIOS) {
     const condTxt = await page.locator('#heroCond').textContent();
     if (!sc.cond.test(condTxt)) fail(`condition shown as "${condTxt}"`);
     if (sc.wx === 'storm' && !(await page.locator('#hourly .hour.stormy').count())) fail('severe-thunderstorm hours not marked stormy');
+    if (sc.place === 'berlin') {   // MeteoAlarm: Berlin's warning is shown, Munich's is not
+      const warn = await page.locator('#warnList').textContent();
+      if (!/Wind gusts/.test(warn) || !/Official · Deutscher Wetterdienst/.test(warn) || !/Area: Stadt Berlin/.test(warn)) fail('MeteoAlarm warning for Berlin not shown: ' + warn.replace(/\s+/g, ' ').slice(0, 200));
+      if (/snowfall/i.test(warn)) fail('MeteoAlarm warning for Munich shown in Berlin');
+    } else if (hits.meteoalarm) fail('MeteoAlarm fetched outside Europe');
     for (const tab of TABS) {
       if (vp === 'phone') {
         const btn = page.locator(`#tabbar button[data-tab="${tab}"]`);

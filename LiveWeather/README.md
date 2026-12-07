@@ -260,6 +260,7 @@ Each storm also links to your national service (about 50 countries, matched by c
   - NWS `alerts/active?point=` for US states and territories;
   - Hong Kong Observatory `warnsum`.
 - **Official (from the pipeline):** India's NDMA SACHET CAP alerts (IMD and the state SDMAs). Each alert is matched to your **district or city** using its area and headline text; otherwise it's matched to your **state** (shown as "in your state").
+- **Official (from the pipeline, Europe):** MeteoAlarm warnings for 39 countries (`pipeline/fetch_meteoalarm.py` → `data/meteoalarm/<cc>.json`, one small file per country, loaded only for the country you're in). The pipeline keeps warnings in force now or later, drops expired, cancelled, superseded, "all clear" and green (no-warning) messages, and keeps English where the agency provides it. A warning applies to you when you're inside one of its area polygons (Norway, the UK and others send them) or, for areas sent as names only, when an area name matches one of your place's admin names (whole words, accents and words like "Kreis"/"County" ignored). The badge names the issuing service, e.g. "Official · Deutscher Wetterdienst".
 - **Official cyclone areas:**
   - inside the NHC or IMD cone;
   - inside IMD's 28/34/50/64-kt areas;
@@ -385,7 +386,8 @@ The cache keeps `MAX = 8` places for `KEEP_MS = 24 h` (`cache.js`). Pulse thresh
 
 ## Known limitations
 - 15-minute data is native only where Open-Meteo has 15-minute models (North America, central Europe). Elsewhere in Europe, and in the nowcast outside the US/Europe, it is interpolated from hourly data.
-- Official warnings are ingested for the US (NWS), India (SACHET), Hong Kong and cyclone areas. Elsewhere the Pulse Advisor links to the national service (or MeteoAlarm in Europe) instead of listing its warnings.
+- Official warnings are ingested for the US (NWS), India (SACHET), Hong Kong, 39 European countries (MeteoAlarm) and cyclone areas. Elsewhere the Pulse Advisor links to the national service instead of listing its warnings.
+- MeteoAlarm warnings refresh only when the pipeline runs. Where an agency sends area names without polygons, matching depends on the reverse geocoder's admin names, so a warning for a forecast zone named differently from your district (e.g. Spanish coastal or mountain zones) may be missed; the national-service link stays available.
 - The intensity error band is an approximate climatology of official forecast errors, not a probabilistic forecast for the storm.
 - If the air-quality API is unavailable, that tile is omitted, and the sky tile works from cloud and humidity alone.
 - The sky colour is an estimate from model fields (cloud cover, aerosols, humidity), not a camera or satellite observation. Local smoke, city lights and terrain can make the real sky look different.

@@ -1,6 +1,7 @@
 /* SkyPulse hazards: tropical-cyclone threat analysis + warnings.
  *
  * Data in:  data/tropical.json (built every 30 min by pipeline/fetch_tropical.py from NHC, JMA, JTWC, IMD, GDACS, NDMA SACHET)
+ *           + data/meteoalarm/<cc>.json (pipeline/fetch_meteoalarm.py: official warnings for 39 European countries)
  *           + live browser calls: NWS alerts (US), HKO warnings (Hong Kong), Open-Meteo elevation (coastline probe) and marine (waves, SST).
  * Out:      the Warnings card and the selected storm's detail card; storms.js draws the world map and storm list.
  *
@@ -16,7 +17,7 @@
   const RAD = Math.PI / 180;
   let H = null;                    // helpers injected by app.js
   const st = { data: null, dataAt: 0, dataErr: null, coast: null, coastKey: null, marine: null, marineAt: 0, marineKey: null,
-               nws: null, nwsAt: 0, nwsKey: null, hko: null, hkoAt: 0, last: null, ctx: null, seq: 0 };
+               nws: null, nwsAt: 0, nwsKey: null, hko: null, hkoAt: 0, ma: null, maAt: 0, maCc: null, last: null, ctx: null, seq: 0 };
 
   /* ------------------------------------------------------------ geodesy */
   function distKm(a, b, c, d) {
@@ -446,6 +447,35 @@
     return Object.values(d).filter((w) => w && typeof w === 'object').map((w) => ({ id: 'hko-' + w.code, level: /TC8|TC9|TC10|WRAINB|WRAINR/.test(w.code) ? 'red' : /TC3|WRAINA|WTS/.test(w.code) ? 'orange' : 'yellow', icon: String(w.code || '').startsWith('TC') ? '🌀' : '⚠️',
       kind: 'official', title: w.name + (w.type ? ` (${w.type})` : ''), start: Date.parse(w.issueTime), end: null, text: `${w.actionCode === 'CANCEL' ? 'Cancelled' : 'In force'} since ${H.fmtHM(Date.parse(w.issueTime))}`, source: 'official', agency: 'Hong Kong Observatory' }));
   }
+  /* MeteoAlarm: official warnings of 39 European weather services, collected by pipeline/fetch_meteoalarm.py */
+  const MA = new Set(('AD AT BE BA BG HR CY CZ DK EE FI FR DE GR HU IS IE IL IT LV LT LU MT MD ME NL MK NO PL PT RO RS SK SI ES SE CH UA GB').split(' '));
+  const MA_ICON = { wind: '💨', 'snow-ice': '❄️', thunderstorm: '⚡', fog: '🌫️', 'high-temperature': '🥵', 'low-temperature': '🥶', coastalevent: '🌊',
+    'forest-fire': '🔥', avalanches: '🏔️', rain: '🌧️', flooding: '🌊', 'rain-flood': '🌊' };
+  // words that only say what kind of area it is ("Kreis Greiz", "County Cork", "Provincia di Roma")
+  const AREA_WORDS = new Set('kreis landkreis stadt stadtkreis county city of the de del della di du la le les region province provincia comarca departement district municipality bezirk powiat okres'.split(' '));
+  const words = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/å/g, 'a')
+    .split(/[^a-z0-9]+/).filter((w) => w && !AREA_WORDS.has(w));
+  /** does a warning area named `area` cover a place with these admin names (finest first)? whole-word sequence match, both ways */
+  function areaNameMatch(area, admins, country) {
+    const a = words(area); if (!a.length) return false;
+    const has = (hay, needle) => needle.length && hay.length >= needle.length && hay.some((_, i) => needle.every((w, j) => hay[i + j] === w));
+    const c = words(country).join(' ');
+    if (c && a.join(' ') === c) return true;                       // an area named after the whole country covers all of it
+    return admins.some((n) => { const w = words(n); return w.join(' ') !== c && w.join('').length >= 4 && (has(a, w) || has(w, a)); });
+  }
+  function meteoalarmWarnings(d, ctx) {
+    const list = d?.country === ctx.cc && Array.isArray(d.warnings) ? d.warnings : [];
+    const { lat, lon } = ctx.loc, admins = ctx.admins || [];
+    return list.map((w) => {
+      const areas = Array.isArray(w.areas) ? w.areas : [];
+      const hit = areas.filter((a) => (Array.isArray(a.polys) && a.polys.length ? a.polys.some((p) => inRing(lat, lon, p)) : areaNameMatch(a.name, admins, ctx.countryName)));
+      if (!hit.length || !LV[w.level]) return null;
+      const title = String(w.event || 'Weather warning');
+      return { id: 'ma-' + w.id, level: w.level, icon: MA_ICON[w.type] || '⚠️', kind: 'official', title: title.charAt(0).toUpperCase() + title.slice(1),
+        start: Date.parse(w.onset), end: Date.parse(w.expires), text: w.headline || '', description: w.description, advice: w.instruction,
+        area: hit.map((a) => a.name).join(', '), source: 'official', agency: w.sender || 'MeteoAlarm', link: w.web };
+    }).filter(Boolean);
+  }
   /** GDACS rates a whole storm's humanitarian impact per country (Red: many people exposed to hurricane-force winds
    *  somewhere in it). That is not a warning for this point, so here it counts no higher than the winds forecast here. */
   function gdacsWarnings(ctx, threat) {
@@ -487,6 +517,7 @@
     if (c.cc === 'IN') s.push('IMD/NDMA SACHET');
     if (st.nws) s.push('NWS');
     if (c.cc === 'HK') s.push('HKO');
+    if (MA.has(c.cc) && st.ma?.country === c.cc) s.push(st.ma.ok === false ? 'MeteoAlarm (unavailable)' : 'MeteoAlarm');
     return s.join(' · ');
   }
 
@@ -665,6 +696,11 @@
     if (usLike && (st.nwsKey !== ck || now - st.nwsAt > 5 * 60e3)) jobs.push(H.getJSON(`https://api.weather.gov/alerts/active?point=${loc.lat.toFixed(3)},${loc.lon.toFixed(3)}`, 10000).then((d) => { st.nws = d; st.nwsAt = now; st.nwsKey = ck; }).catch(() => { st.nws = null; }));
     else if (!usLike) st.nws = null;
     if (ctx.cc === 'HK' && now - st.hkoAt > 5 * 60e3) jobs.push(H.getJSON('https://data.weather.gov.hk/weatherAPI/opendata/weather.php?dataType=warnsum&lang=en', 10000).then((d) => { st.hko = d; st.hkoAt = now; }).catch(() => { st.hko = null; }));
+    if (MA.has(ctx.cc) && (st.maCc !== ctx.cc || now - st.maAt > 5 * 60e3)) {
+      if (st.maCc !== ctx.cc) st.ma = null;
+      const cc = ctx.cc;
+      jobs.push(H.getJSON(`data/meteoalarm/${cc.toLowerCase()}.json?t=${Math.floor(now / 300e3)}`, 12000).then((d) => { if (st.ctx?.cc === cc) { st.ma = d; st.maAt = now; st.maCc = cc; } }).catch(() => { if (st.ctx?.cc === cc) { st.ma = null; st.maCc = null; } }));
+    } else if (!MA.has(ctx.cc)) { st.ma = null; st.maCc = null; }
     await Promise.all(jobs);
     if (seq !== st.seq) return null;
     ctx.coast = st.coast;
@@ -680,7 +716,7 @@
     st.last = { analyses, threat };
 
     const warnings = [
-      ...nwsWarnings(st.nws), ...(ctx.cc === 'IN' ? indiaWarnings(ctx) : []), ...hkoWarnings(st.hko), ...gdacsWarnings(ctx, threat),
+      ...nwsWarnings(st.nws), ...(ctx.cc === 'IN' ? indiaWarnings(ctx) : []), ...hkoWarnings(st.hko), ...meteoalarmWarnings(st.ma, ctx), ...gdacsWarnings(ctx, threat),
       ...derivedWarnings(ctx, threat),
     ].filter((w) => !(w.source === 'official' && w.end && w.end < now))
      .sort((x, y) => (LV[y.level] - LV[x.level]) || ((x.source.startsWith('official') ? 0 : 1) - (y.source.startsWith('official') ? 0 : 1)));
@@ -710,6 +746,6 @@
 
   window.Hazards = {
     init, update, renderDetail, localAgency,
-    lib: { track, stateAt, ssCat, ssColor, ssInk, catNum, stormIcon, SS, quadPolygon, computedCone, unwrap, distKm, bearing, dest, KT, NM, CONE_NM },
+    lib: { meteoalarmWarnings, areaNameMatch, track, stateAt, ssCat, ssColor, ssInk, catNum, stormIcon, SS, quadPolygon, computedCone, unwrap, distKm, bearing, dest, KT, NM, CONE_NM },
   };
 })();

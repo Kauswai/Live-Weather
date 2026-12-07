@@ -2,7 +2,8 @@ name: Deploy site to GitHub Pages
 
 # Publishes LiveWeather/ to GitHub Pages. Every run first collects active
 # tropical-cyclone data and local warnings (NHC, JMA, JTWC, IMD, GDACS, NDMA
-# SACHET) into LiveWeather/data/tropical.json, because those feeds don't send
+# SACHET) into LiveWeather/data/tropical.json, and European warnings from
+# MeteoAlarm into LiveWeather/data/meteoalarm/, because those feeds don't send
 # CORS headers. The schedule keeps that file fresh between code pushes.
 
 on:
@@ -38,6 +39,9 @@ jobs:
         run: |
           python pipeline/fetch_tropical.py --out LiveWeather/data/tropical.json \
             || echo '{"generated":null,"storms":[],"status":{"pipeline":{"ok":false}},"india":{"alerts":[]}}' > LiveWeather/data/tropical.json
+
+      - name: Collect European warnings (MeteoAlarm)
+        run: python pipeline/fetch_meteoalarm.py --out LiveWeather/data/meteoalarm || echo 'MeteoAlarm collection failed; the app falls back to links'
 
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5

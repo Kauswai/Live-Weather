@@ -8,8 +8,9 @@
     "sun": "node sun.test.mjs",
     "conditions": "node conditions.test.mjs",
     "moon": "node moon.test.mjs",
+    "meteoalarm": "node meteoalarm.test.mjs && python3 meteoalarm_pipeline_test.py",
     "smoke": "node smoke.mjs ../smoke-out",
-    "test": "node pulse.test.mjs && node sun.test.mjs && node conditions.test.mjs && node moon.test.mjs && node smoke.mjs ../smoke-out"
+    "test": "node pulse.test.mjs && node sun.test.mjs && node conditions.test.mjs && node moon.test.mjs && node meteoalarm.test.mjs && python3 meteoalarm_pipeline_test.py && node smoke.mjs ../smoke-out"
   },
   "devDependencies": {
     "playwright": "^1.48.0"
