@@ -13,7 +13,7 @@ You can install it on a phone as an app.
 
 - Website source and technical notes: [LiveWeather/](LiveWeather/README.md)
 - Cyclone and warnings data pipeline: [pipeline/](pipeline/fetch_tropical.py)
-- Deployment: `.github/workflows/deploy-pages.yml`. Every push to `main`, and a run every 30 minutes, collects fresh cyclone and warning data, then publishes `LiveWeather/` to GitHub Pages.
+- Deployment: `.github/workflows/deploy-pages.yml`. Every push to `main`, and a run every 30 minutes, collects fresh cyclone and warning data, then publishes `LiveWeather/` to GitHub Pages. The 30-minute runs are started by an outside scheduler, because GitHub delays its own cron by hours: see [docs/refresh-scheduler.md](docs/refresh-scheduler.md).
 
 ## Highlights
 | | |

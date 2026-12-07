@@ -58,6 +58,7 @@ a { color: var(--accent); }
 h1, h2 { margin: 0; font-weight: 600; letter-spacing: -0.01em; }
 h2 { font-size: 15px; color: var(--muted); font-weight: 500; text-transform: uppercase; letter-spacing: .06em; }
 .muted { color: var(--muted); }
+.stale-feed { color: #ffb86b; }
 .small { font-size: 12px; }
 .sep { color: var(--faint); margin: 0 2px; }
 
