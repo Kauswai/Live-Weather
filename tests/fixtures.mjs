@@ -159,6 +159,18 @@ export const nws = (scenario) => ({
     headline: 'Hurricane Warning issued for Miami-Dade', description: 'Hurricane conditions expected.\nPrepare now.', instruction: 'Complete preparations. <b>not bold</b>' } }] : [],
 });
 
+/** data/meteoalarm/<cc>.json as pipeline/fetch_meteoalarm.py writes it: one warning for Berlin (by area name), one for Munich */
+export const meteoalarm = (cc) => ({
+  generated: new Date().toISOString(), country: cc.toUpperCase(), ok: true, source: 'MeteoAlarm',
+  warnings: cc.toUpperCase() !== 'DE' ? [] : [
+    { id: 'ma-test-1', event: 'wind gusts <img src=x onerror=alert(5)>', level: 'yellow', type: 'wind', onset: new Date(Date.now() - HOUR).toISOString(),
+      expires: new Date(Date.now() + DAY).toISOString(), headline: 'Official WARNING of WIND GUSTS <script>alert(6)</script>', description: 'Gusts up to 60 km/h.',
+      instruction: 'Watch for falling branches.', sender: 'Deutscher Wetterdienst', web: 'javascript:alert(7)', lang: 'en', areas: [{ name: 'Stadt Berlin', code: 'DE300' }] },
+    { id: 'ma-test-2', event: 'heavy snowfall', level: 'orange', type: 'snow-ice', onset: new Date(Date.now() - HOUR).toISOString(),
+      expires: new Date(Date.now() + DAY).toISOString(), headline: 'Official WARNING of HEAVY SNOWFALL', sender: 'Deutscher Wetterdienst', lang: 'en', areas: [{ name: 'Stadt München', code: 'DE200' }] },
+  ],
+});
+
 /* --------------------------------------------------------------- cyclones */
 const iso = (ms) => new Date(ms).toISOString().replace('.000', '');
 function trackPts(t0, lat, lon, dLat, dLon, v, dv, n = 9, step = 12) {

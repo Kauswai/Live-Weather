@@ -31,9 +31,10 @@ Used under each provider's own terms; the app footer and the cyclone card show t
   - Joint Typhoon Warning Center;
   - India Meteorological Department and NDMA SACHET;
   - GDACS (European Commission / UN);
-  - Hong Kong Observatory open data.
+  - Hong Kong Observatory open data;
+  - MeteoAlarm (EUMETNET), CC BY 4.0: warnings of the European national weather services, credited in the UI to the issuing service.
 
-  These are collected by `pipeline/fetch_tropical.py` or fetched live, and always credited to the issuing agency in the UI.
+  These are collected by `pipeline/fetch_tropical.py`, `pipeline/fetch_meteoalarm.py` or fetched live, and always credited to the issuing agency in the UI.
 
 - **Research station positions** (`stations.js`): published coordinates of national Antarctic and Arctic programme
   stations (facts, not creative content), compiled for SkyPulse and rounded.

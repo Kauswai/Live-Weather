@@ -1,6 +1,6 @@
 /* SkyPulse service worker: offline app shell (all libraries are self-hosted), network-first cyclone feed.
  * Weather APIs and map tiles are never cached here; the app keeps its own short-lived weather cache. */
-const VERSION = 'skypulse-v17';
+const VERSION = 'skypulse-v18';
 const SHELL = [
   './', 'index.html', 'styles.css', 'guard.js', 'app.js', 'icons.js', 'settings.js', 'cache.js', 'sun.js', 'moon.js', 'fx.js', 'pulse.js', 'sky.js', 'hazards.js', 'storms.js', 'stations.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon.svg',
@@ -23,9 +23,14 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;            // weather APIs and map tiles go straight to the network
-  // cyclone/warning feed: fresh when online, last copy when offline
+  // cyclone/warning feeds: fresh when online, last copy when offline
   if (url.pathname.endsWith('/data/tropical.json')) {
     e.respondWith(fetch(req).then((r) => keep('data/tropical.json', r)).catch(() => caches.match('data/tropical.json')));
+    return;
+  }
+  if (/\/data\/meteoalarm\/[a-z]{2}\.json$/.test(url.pathname)) {          // one copy per country, whatever the ?t= cache-buster
+    const key = 'data/meteoalarm/' + url.pathname.split('/').pop();
+    e.respondWith(fetch(req).then((r) => keep(key, r)).catch(() => caches.match(key)));
     return;
   }
   // own files: network-first (always fresh after a deploy), cached copy when offline
