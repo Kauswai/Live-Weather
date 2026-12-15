@@ -12,6 +12,7 @@ Each file is the unmodified release published on npm, kept with its licence next
 | [Chart.js](https://www.chartjs.org/) | 4.4.1 (`dist/chart.umd.js`) | MIT | © 2014–2023 Chart.js Contributors | `vendor/chartjs/LICENSE.md` |
 | [Leaflet](https://leafletjs.com/) | 1.9.4 (`dist/leaflet.js`, `leaflet.css`, layer/marker images) | BSD 2-Clause | © 2010–2023 Volodymyr Agafonkin, © 2010–2011 CloudMade | `vendor/leaflet/LICENSE` |
 | [Inter](https://github.com/rsms/inter) variable font (Latin and Latin Extended subsets, from `@fontsource-variable/inter` 5.3.0) | 4.x | SIL Open Font License 1.1 | © 2016 The Inter Project Authors | `vendor/inter/LICENSE` |
+| [Natural Earth](https://www.naturalearthdata.com/) 1:10m Antarctic ice shelves (simplified to 0.01° and rounded to 3 decimals; not the unmodified release) | 5.1 | Public domain | Natural Earth | none needed |
 
 They are served from the site itself rather than from public CDNs or Google Fonts, so a visitor's browser makes no
 requests to those third parties.

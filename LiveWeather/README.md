@@ -231,7 +231,7 @@ A plain-language description of what the sky over the place should look like now
    - Open-Meteo Marine at the nearest sea point: current and peak wave height, period, direction and sea temperature;
    - the agency's maximum wave height and sea radii.
 
-**Cyclone tracker (`storms.js`, the Storms tab):** one Leaflet map (Esri dark canvas tiles) with **every** active storm.
+**Cyclone tracker (`storms.js`, the Storms tab):** one Leaflet map with **every** active storm. Basemap: Esri dark canvas (default) or Esri terrain, chosen with the chips above the map. Antarctic ice shelves come from Natural Earth (`vendor/naturalearth/ice-shelves.json`) and are painted over the tiles, because the Esri tiles leave them out and the Ross and Ronne-Filchner shelves looked like open sea. A switchable lat/lon grid adapts its spacing (30° down to 1°) to the zoom.
 - **Per storm:**
   - the cone: the official NHC or IMD one if published, otherwise convex hulls of NHC-average error circles (JMA's own probability circles for JMA storms);
   - the past track coloured by intensity;

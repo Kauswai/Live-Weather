@@ -348,28 +348,73 @@
     $('#heroSummary').textContent = parts.join(' ');
   }
 
+  // first and last day of the polar day or polar night that contains the local date `mid` (searched up to ~6 months each way)
+  const SUNSPAN = { key: null };
+  function polarSpan(mid, lat, lon, off, kind) {
+    const key = `${mid}|${lat}|${lon}|${kind}`;
+    if (SUNSPAN.key === key) return SUNSPAN.v;
+    const walk = (step) => { let k = 0; while (Math.abs(k) < 190 && Solar.times(mid + (k + step) * DAY, lat, lon, off).polar === kind) k += step; return Math.abs(k) < 190 ? mid + k * DAY : null; };
+    SUNSPAN.key = key; SUNSPAN.v = { first: walk(-1), last: walk(1) };
+    return SUNSPAN.v;
+  }
+  const dayMonth = (utcMid) => new Date(utcMid).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+  // hero sun card: decided from the sun's computed altitude (sun.js), not the API's sunrise/sunset, which reads
+  // "12:00 AM" for both when the sun never sets and leaves gaps when it never rises
   function renderSun() {
-    const { D } = S.t; const now = Date.now(); const di = dIdx(now);
-    const sr = D.sr[di], ss = D.ss[di];
+    const { lat, lon } = S.t; const off = S.t.offset ?? 0; const now = Date.now();
+    const mid = localMidnightUTC(now);
+    const today = Solar.times(mid, lat, lon, off);
     const dot = $('#sunDot'), prog = $('#sunArcProgress');
-    if (!num(sr) || !num(ss) || ss <= sr) {
-      $('#sunrise').textContent = '–'; $('#sunset').textContent = '–'; $('#dayLen').textContent = 'Polar day/night';
+    const set = (riseLbl, riseTxt, cLbl, cTxt, setLbl, setTxt) => {
+      $('#sunriseLabel').textContent = riseLbl; $('#sunrise').textContent = riseTxt;
+      $('#dayLenLabel').textContent = cLbl; $('#dayLen').textContent = cTxt;
+      $('#sunsetLabel').textContent = setLbl; $('#sunset').textContent = setTxt;
+    };
+    const place = (f, night, full) => {
+      const ang = Math.PI * (1 - clamp(f, 0, 1));
+      const x = 120 + 100 * Math.cos(ang), y = 100 - 100 * Math.sin(ang);
+      dot.setAttribute('cx', x.toFixed(1)); dot.setAttribute('cy', y.toFixed(1));
+      dot.classList.toggle('night', night);
+      prog.setAttribute('d', full ? 'M20 100 A100 100 0 0 1 220 100' : night && f <= 0 ? 'M20 100' : `M20 100 A100 100 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)}`);
+    };
+    const card = $('.sun-box'); card.classList.toggle('polar-day', today.polar === 'day'); card.classList.toggle('polar-night', today.polar === 'night');
+
+    if (today.polar) {
+      const sp = polarSpan(mid, lat, lon, off, today.polar);
+      const endTxt = sp.last != null ? dayMonth(sp.last + DAY) : 'after 6 months';
+      if (today.polar === 'day') {
+        // the sun circles the sky without setting: whole arc lit, dot moves through the day
+        place((now - (mid - off)) / DAY, false, true);
+        set(sp.first != null ? 'Midnight sun since' : 'Sunrise', sp.first != null ? dayMonth(sp.first) : '—',
+          'Polar day', 'Sun up all day', 'Next sunset', endTxt);
+      } else {
+        // the sun stays below the horizon: no arc, dot parked under the horizon line
+        dot.setAttribute('cx', '120'); dot.setAttribute('cy', '112'); dot.classList.add('night'); prog.setAttribute('d', 'M20 100');
+        set(sp.first != null ? 'Polar night since' : 'Sunset', sp.first != null ? dayMonth(sp.first) : '—',
+          'Polar night', 'No sunrise today', 'Next sunrise', endTxt);
+      }
       return;
     }
-    $('#sunrise').textContent = fmtHM(sr);
-    $('#sunset').textContent = fmtHM(ss);
-    const f = clamp((now - sr) / (ss - sr), 0, 1);
-    const ang = Math.PI * (1 - f);
-    const x = 120 + 100 * Math.cos(ang), y = 100 - 100 * Math.sin(ang);
-    dot.setAttribute('cx', x.toFixed(1)); dot.setAttribute('cy', y.toFixed(1));
-    const night = now < sr || now > ss;
-    dot.classList.toggle('night', night);
-    prog.setAttribute('d', night && now < sr ? 'M20 100' : `M20 100 A100 100 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)}`);
-    if (now < sr) { $('#dayLenLabel').textContent = 'Sunrise in'; $('#dayLen').textContent = dur(sr - now); }
-    else if (now > ss) {
-      const nsr = D.sr[di + 1];
-      $('#dayLenLabel').textContent = 'Sunrise in'; $('#dayLen').textContent = num(nsr) ? dur(nsr - now) : '–';
-    } else { $('#dayLenLabel').textContent = 'Sunset in'; $('#dayLen').textContent = dur(ss - now); }
+
+    const sr = today.rise, ss = today.set;
+    if (num(sr) && num(ss) && ss > sr) {
+      place((now - sr) / (ss - sr), now < sr || now > ss, false);
+      if (now < sr) set('Sunrise', fmtHM(sr), 'Sunrise in', dur(sr - now), 'Sunset', fmtHM(ss));
+      else if (now > ss) {
+        const nsr = Solar.times(mid + DAY, lat, lon, off);
+        set('Sunrise', fmtHM(sr), nsr.polar === 'night' ? 'Polar night' : 'Sunrise in', nsr.polar === 'night' ? 'from tomorrow' : num(nsr.rise) ? dur(nsr.rise - now) : '–', 'Sunset', fmtHM(ss));
+      } else set('Sunrise', fmtHM(sr), 'Sunset in', dur(ss - now), 'Sunset', fmtHM(ss));
+      return;
+    }
+
+    // first or last day of a polar day or night: only one of sunrise / sunset happens
+    const f = (now - (mid - off)) / DAY;
+    if (num(sr) && now < sr) { place(0, true, false); set('Sunrise', fmtHM(sr), 'Sunrise in', dur(sr - now), 'Sunset', 'None today'); }
+    else if (num(sr)) { place(f, false, false); set('Sunrise', fmtHM(sr), 'Midnight sun', 'begins today', 'Sunset', 'None today'); }
+    else if (num(ss) && now < ss) { place(f, false, false); set('Sunrise', 'None today', 'Sunset in', dur(ss - now), 'Sunset', fmtHM(ss)); }
+    else if (num(ss)) { place(1, true, false); set('Sunrise', 'None today', 'Daylight today', dur(today.dayLen), 'Sunset', fmtHM(ss)); }
+    else { place(f, today.dayLen < DAY / 2, false); set('Sunrise', '—', 'Daylight today', dur(today.dayLen), 'Sunset', '—'); }
   }
 
   // ring of six level segments (0 clear … 5 extreme), lit up to the current level

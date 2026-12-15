@@ -16,6 +16,8 @@ export const PLACES = {
   miami: { lat: 25.7617, lon: -80.1918, tz: 'America/New_York', abbr: 'EDT', city: 'Miami', sub: 'Florida', cc: 'US', country: 'United States of America', elev: 2 },
   delhi: { lat: 28.6139, lon: 77.209, tz: 'Asia/Kolkata', abbr: 'IST', city: 'New Delhi', sub: 'Delhi', cc: 'IN', country: 'India', elev: 216 },
   tokyo: { lat: 35.6762, lon: 139.6503, tz: 'Asia/Tokyo', abbr: 'JST', city: 'Tokyo', sub: 'Tokyo', cc: 'JP', country: 'Japan', elev: 40 },
+  vostok: { lat: -78.4642, lon: 106.8369, tz: 'Asia/Tashkent', abbr: 'GMT+5', city: 'Vostok Station', sub: 'Antarctica', cc: 'AQ', country: 'Antarctica', elev: 3496 },
+  saskylakh: { lat: 71.9653, lon: 114.0922, tz: 'Asia/Yakutsk', abbr: 'GMT+9', city: 'Saskylakh', sub: 'Sakha', cc: 'RU', country: 'Russia', elev: 45 },
   medchal: { lat: 17.63, lon: 78.481, tz: 'Asia/Kolkata', abbr: 'IST', city: 'Medchal', sub: 'Telangana', cc: 'IN', country: 'India', elev: 590 },
 };
 
