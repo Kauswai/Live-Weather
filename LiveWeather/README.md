@@ -47,7 +47,8 @@ Three requests run in parallel on every network refresh. Air quality and reverse
 
 | Request | Endpoint | Notes |
 |---|---|---|
-| Forecast | `api.open-meteo.com/v1/forecast` | `timezone=auto`, `timeformat=unixtime`, `past_days=2`, `forecast_days=8`. Returns `current`, 18 `hourly` variables (plus relative humidity at 850, 700, 500 and 300 hPa for the sky tile) and `daily`. `minutely_15` has `forecast_minutely_15=96`, `past_minutely_15=4`: all 12 variables in the US/Europe, precipitation elsewhere. |
+| Forecast | `api.open-meteo.com/v1/forecast` | `timezone=auto`, `timeformat=unixtime`, `past_days=7`, `forecast_days=14`. Returns `current`, 18 `hourly` variables (plus relative humidity at 850, 700, 500 and 300 hPa for the sky tile) and `daily`. `minutely_15` has `forecast_minutely_15=96`, `past_minutely_15=4`: all 12 variables in the US/Europe, precipitation elsewhere. |
+| Observed history | `archive-api.open-meteo.com/v1/archive` | Only when the chart's **Observed** tab is opened; once per place, refreshed hourly. Default best-match model (ECMWF IFS analysis, no delay, plus ERA5/ERA5-Land, 5-day delay), from the local date 7 days back to today. Hours not yet published come back `null`; the chart uses the model forecast there (dashed) and names the latest observed hour. |
 | Air quality | `air-quality-api.open-meteo.com/v1/air-quality` | `us_aqi`, `pm2_5`, `pm10`, plus `aerosol_optical_depth` and `dust` for the sky tile. If the extra fields are refused (HTTP 400), the plain request is repeated. |
 | Place name | `api.bigdatacloud.net/data/reverse-geocode-client` | Only for GPS fixes without a saved name; searched cities already have names |
 

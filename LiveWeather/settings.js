@@ -16,7 +16,7 @@
     ['chart', 'Past · present · future chart', 'Forecast'],
     ['feed', 'Live feed', 'Feed'],
     ['hourly', 'Next 24 hours', 'Forecast'],
-    ['daily', '8-day forecast', 'Forecast'],
+    ['daily', '14-day forecast', 'Forecast'],
     ['past', 'Looking back', 'Forecast'],
     ['storms', 'Cyclone tracker', 'Storms'],
     ['sun', 'Sun tracker', 'Sun'],

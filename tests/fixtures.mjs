@@ -117,6 +117,26 @@ export function forecast(url, scenario, place, now = Date.now()) {
   return out;
 }
 
+/** historical-weather API: start_date..end_date (local), observed hours up to 6 h ago, null after (like the live API),
+ * values 1.5 °C / 6 % off the forecast shape so "observed" and "forecast" lines differ visibly */
+export function archive(url, scenario, place, now = Date.now()) {
+  const q = new URL(url).searchParams;
+  const shape = SHAPES[scenario] || SHAPES.calm;
+  const off = tzOffset(place.tz, now);
+  const lhOf = (ms) => (((ms + off) % DAY) + DAY) % DAY / HOUR;
+  const start = Date.parse(q.get('start_date') + 'T00:00:00Z') - off, end = Date.parse(q.get('end_date') + 'T00:00:00Z') - off + DAY;
+  const time = []; for (let t = start; t < end; t += HOUR) time.push(t / 1000);
+  const out = { latitude: +q.get('latitude'), longitude: +q.get('longitude'), utc_offset_seconds: off / 1000, timezone: place.tz, hourly: { time } };
+  for (const v of (q.get('hourly') || '').split(',').filter(Boolean)) {
+    out.hourly[v] = time.map((s) => {
+      if (s * 1000 > now - 6 * HOUR) return null;
+      const x = series(v, shape, (s * 1000 - now) / HOUR, lhOf(s * 1000), place);
+      return /temperature|dew_point/.test(v) ? +(x - 1.5).toFixed(1) : /humidity|cloud/.test(v) ? Math.min(100, x + 6) : x;
+    });
+  }
+  return out;
+}
+
 export const airQuality = (scenario) => ({ current: { time: Math.floor(Date.now() / 1000), us_aqi: scenario === 'heat' ? 178 : 42, pm2_5: scenario === 'heat' ? 96 : 8.4, pm10: 20,
   aerosol_optical_depth: scenario === 'heat' ? 0.72 : scenario === 'calm' ? 0.07 : 0.24, dust: scenario === 'heat' ? 95 : 3 } });
 

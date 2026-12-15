@@ -55,6 +55,7 @@ async function route(ctx, sc, hits) {
         hits.forecast = (hits.forecast || 0) + 1;
         hits.lastForecastURL = url;
         return json(F.forecast(url, sc.wx, place));
+      case 'archive-api.open-meteo.com': hits.archive = (hits.archive || 0) + 1; return json(F.archive(url, sc.wx, place));
       case 'air-quality-api.open-meteo.com': return json(F.airQuality(sc.wx));
       case 'marine-api.open-meteo.com': return json(F.marine(url));
       case 'geocoding-api.open-meteo.com': return json(F.search(u.searchParams.get('name') || ''));
@@ -109,6 +110,23 @@ for (const sc of SCENARIOS) {
       }
       await page.screenshot({ path: join(OUT, `${sc.name}-${vp}-${tab}.png`), fullPage: true });
       if (vp === 'desktop') break; // desktop shows every section on one page
+    }
+    // timeline chart: 7 days back and 14 ahead; the Observed tab loads history once and says where it ends
+    if (vp === 'desktop' || sc.name === 'nyc-calm') {
+      if (vp === 'phone') { await page.locator('#tabbar button[data-tab="forecast"]').click(); await page.waitForTimeout(400); }
+      if (await page.locator('#daily .day').count() !== 14) fail(`daily list has ${await page.locator('#daily .day').count()} days, not 14`);
+      await page.locator('#rangeTabs button[data-r="full"]').click();
+      const span = await page.evaluate(() => { const c = window.Chart && Chart.getChart(document.querySelector('#mainChart')); return c ? c.data.labels.length : 0; });
+      if (span < 20 * 24) fail(`full chart range is only ${span} hours`);
+      await page.locator('#srcTabs button[data-s="obs"]').click();
+      await page.waitForFunction(() => /Latest hour/.test(document.querySelector('#chartNote')?.textContent || ''), null, { timeout: 5000 }).catch(() => fail('Observed tab never showed its history: ' + JSON.stringify(hits)));
+      if (hits.archive !== 1) fail(`historical API called ${hits.archive || 0}× (want 1)`);
+      for (const p of ['hum', 'rain', 'temp']) { await page.locator(`#paramTabs button[data-p="${p}"]`).click(); await page.waitForTimeout(150); }
+      if (hits.archive !== 1) fail(`switching parameters re-fetched the history (${hits.archive}×)`);
+      await page.locator('[data-sec="chart"]').screenshot({ path: join(OUT, `${sc.name}-${vp}-observed.png`) });
+      await page.locator('#srcTabs button[data-s="fc"]').click();
+      if (!(await page.locator('#chartNote').isHidden())) fail('observed note still shown on the Forecast tab');
+      await page.locator('#rangeTabs button[data-r="mid"]').click();
     }
     const sw = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     if (sw > 1) fail(`page scrolls horizontally by ${sw}px`);
