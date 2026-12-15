@@ -26,7 +26,7 @@
   const TILES = [['feels', 'Feels like'], ['hum', 'Humidity'], ['dew', 'Dew point'], ['cloud', 'Cloud cover'], ['sky', 'Sky colour'], ['wind', 'Wind'], ['press', 'Pressure'],
     ['rain', 'Rain · next 24 h'], ['nowcast', 'Nowcast · 2 h'], ['uv', 'UV index'], ['vis', 'Visibility'], ['aqi', 'Air quality'], ['moon', 'Moon']];
   const ACCENTS = [['#7cc4ff', 'Sky'], ['#4fd1c5', 'Teal'], ['#b39bff', 'Violet'], ['#ffb84d', 'Amber'], ['#ff7aa8', 'Rose'], ['#8fdc5a', 'Lime']];
-  const LAYERS = [['cone', 'Cones'], ['track', 'Forecast track'], ['past', 'Past track'], ['radii', 'Wind radii'], ['labels', 'Labels']];
+  const LAYERS = [['cone', 'Cones'], ['track', 'Forecast track'], ['past', 'Past track'], ['radii', 'Wind radii'], ['labels', 'Labels'], ['grid', 'Gridlines']];
 
   const OPT = {
     temp: [['C', '°C'], ['F', '°F'], ['K', 'K']],
@@ -44,13 +44,14 @@
     min15: [['auto', 'Auto (US & Europe)'], ['off', 'Off']],
     cacheMin: [[15, '15 min'], [20, '20 min'], [30, '30 min'], [0, 'Off']],
     locLaunch: [['saved', 'Saved location'], ['gps', 'Ask for GPS']],
+    mapBase: [['dark', 'Dark'], ['terrain', 'Terrain']],
   };
   const DEFAULTS = {
     temp: 'C', wind: 'kmh', precip: 'mm', pressure: 'hPa', dist: 'km', clock: 'auto',
     theme: 'dynamic', accent: ACCENTS[0][0], density: 'comfortable', effects: 'full', defaultTab: 'last',
-    profile: 'standard', pulseWin: 6, pulseThr: 40, min15: 'auto', cacheMin: 15, locLaunch: 'saved',
+    profile: 'standard', pulseWin: 6, pulseThr: 40, min15: 'auto', cacheMin: 15, locLaunch: 'saved', mapBase: 'dark',
     order: DEFAULT_ORDER, hidden: [], tilesHidden: [],
-    stormLayers: { cone: true, track: true, past: true, radii: true, labels: true },
+    stormLayers: { cone: true, track: true, past: true, radii: true, labels: true, grid: true },
   };
   const PRESETS = { metric: { temp: 'C', wind: 'kmh', precip: 'mm', dist: 'km' }, imperial: { temp: 'F', wind: 'mph', precip: 'in', dist: 'mi' } };
 
@@ -303,7 +304,7 @@
     open: openSheet, close: closeSheet,
     /** app-provided hooks for the Data section */
     hooks: (h) => Object.assign(extra, h),
-    SECTIONS, TILES, LAYERS, DEFAULTS,
+    SECTIONS, TILES, LAYERS, DEFAULTS, OPT,
   };
   window.Layout = Layout;
 })();
