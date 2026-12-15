@@ -32,6 +32,9 @@ const SCENARIOS = [
   { name: 'miami-cyclone', place: 'miami', wx: 'cyclone', cond: /^Stormy$/ },
   { name: 'delhi-heat', place: 'delhi', wx: 'heat', cond: /^(?!Stormy)/ },
   { name: 'tokyo-storm', place: 'tokyo', wx: 'storm', cond: /^(?!Stormy)/ },
+  // mid-December: the sun never sets at Vostok and never rises at Saskylakh
+  { name: 'vostok-polar-day', place: 'vostok', wx: 'calm', cond: /^(?!Stormy)/, now: Date.UTC(2026, 11, 15, 4, 40), sun: { label: 'Polar day', rise: 'Midnight sun since', set: 'Next sunset' } },
+  { name: 'saskylakh-polar-night', place: 'saskylakh', wx: 'calm', cond: /^(?!Stormy)/, now: Date.UTC(2026, 11, 15, 4, 40), sun: { label: 'Polar night', rise: 'Polar night since', set: 'Next sunrise' } },
 ];
 const VIEWPORTS = { phone: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }, desktop: { viewport: { width: 1440, height: 1000 } } };
 const TABS = ['now', 'forecast', 'alerts', 'storms', 'sun', 'moon', 'feed'];
@@ -54,7 +57,7 @@ async function route(ctx, sc, hits) {
         if (u.pathname.startsWith('/v1/elevation')) return json(F.elevation(url, place));
         hits.forecast = (hits.forecast || 0) + 1;
         hits.lastForecastURL = url;
-        return json(F.forecast(url, sc.wx, place));
+        return json(F.forecast(url, sc.wx, place, sc.now));
       case 'air-quality-api.open-meteo.com': return json(F.airQuality(sc.wx));
       case 'marine-api.open-meteo.com': return json(F.marine(url));
       case 'geocoding-api.open-meteo.com': return json(F.search(u.searchParams.get('name') || ''));
@@ -73,6 +76,7 @@ async function newPage(browser, sc, vp, hits, state, extra = {}) {
     ...(state ? { storageState: state } : {}), serviceWorkers: 'block', ...extra });
   await route(ctx, sc, hits);
   const page = await ctx.newPage();
+  if (sc.now) await page.clock.setFixedTime(new Date(sc.now));
   const problems = [];
   page.on('pageerror', (e) => problems.push('pageerror: ' + e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/favicon|Failed to load resource.*(404|ERR_FAILED)/.test(m.text())) problems.push('console: ' + m.text()); if (/Content Security Policy|Refused to/.test(m.text())) problems.push('csp: ' + m.text()); });
@@ -100,6 +104,11 @@ for (const sc of SCENARIOS) {
     if (vp === 'desktop' && !moon.disk) fail('moon phase disk not drawn');
     const condTxt = await page.locator('#heroCond').textContent();
     if (!sc.cond.test(condTxt)) fail(`condition shown as "${condTxt}"`);
+    if (sc.sun) {
+      const sun = await page.evaluate(() => ({ label: document.querySelector('#dayLenLabel').textContent, rise: document.querySelector('#sunriseLabel').textContent, set: document.querySelector('#sunsetLabel').textContent, times: document.querySelector('#sunrise').textContent + ' / ' + document.querySelector('#sunset').textContent }));
+      if (sun.label !== sc.sun.label || sun.rise !== sc.sun.rise || sun.set !== sc.sun.set) fail('sun card shows ' + JSON.stringify(sun));
+      else console.log(`  sun card: ${sun.label} · ${sun.rise} ${sun.times.split(' / ')[0]} · ${sun.set} ${sun.times.split(' / ')[1]}`);
+    }
     if (sc.wx === 'storm' && !(await page.locator('#hourly .hour.stormy').count())) fail('severe-thunderstorm hours not marked stormy');
     for (const tab of TABS) {
       if (vp === 'phone') {
