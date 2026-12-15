@@ -1,6 +1,6 @@
 /* SkyPulse service worker: offline app shell (all libraries are self-hosted), network-first cyclone feed.
  * Weather APIs and map tiles are never cached here; the app keeps its own short-lived weather cache. */
-const VERSION = 'skypulse-v19';
+const VERSION = 'skypulse-v20';
 const SHELL = [
   './', 'index.html', 'styles.css', 'guard.js', 'app.js', 'icons.js', 'settings.js', 'cache.js', 'sun.js', 'moon.js', 'fx.js', 'pulse.js', 'sky.js', 'hazards.js', 'storms.js', 'stations.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon.svg',
@@ -28,6 +28,9 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(fetch(req).then((r) => keep('data/tropical.json', r)).catch(() => caches.match('data/tropical.json')));
     return;
   }
-  // own files: network-first (always fresh after a deploy), cached copy when offline
-  e.respondWith(fetch(req).then((r) => keep(req, r)).catch(() => caches.match(req, { ignoreSearch: true })));
+  // own files: network-first, cached copy when offline. 'no-cache' revalidates with the server every time, so the
+  // browser's HTTP cache (GitHub Pages sends max-age=600) can't hand back the previous release for 10 minutes
+  // after a deploy. A navigation request can't be copied with new options, so fetch its URL instead.
+  const fresh = req.mode === 'navigate' ? fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : fetch(req, { cache: 'no-cache' });
+  e.respondWith(fresh.then((r) => keep(req, r)).catch(() => caches.match(req, { ignoreSearch: true })));
 });

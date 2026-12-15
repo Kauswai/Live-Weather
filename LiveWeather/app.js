@@ -2009,7 +2009,16 @@
   });
   window.addEventListener('appinstalled', () => { $('#installBtn').hidden = true; toast('SkyPulse installed ✓'); });
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+    // updateViaCache 'none': the browser always checks sw.js itself for a new release, never its HTTP cache
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      // an installed app can stay open for days: look for a new release whenever it comes back to the front
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    }).catch(() => {}));
+    // a new release's worker took over this page: reload once so the page runs the new files too
+    if (navigator.serviceWorker.controller) {
+      let reloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+    }
   }
 
   /* ---------------- boot ---------------- */
