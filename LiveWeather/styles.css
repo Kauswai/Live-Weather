@@ -340,6 +340,8 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .swatch { display: inline-block; width: 18px; height: 0; border-top: 2px dashed var(--faint); margin-left: 8px; }
 .swatch.now { border-top: 0; width: 2px; height: 12px; background: #fff; }
 .swatch.fut { border-top-style: solid; border-color: var(--warm); }
+.swatch.obs { border-top-style: solid; border-color: var(--warm); border-top-width: 3px; }
+.chart-note { margin: 8px 2px 0; line-height: 1.45; }
 .chart-wrap { position: relative; height: 330px; }
 
 /* ---------- Feed ---------- */

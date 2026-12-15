@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <!-- Only our own files may run; data may be fetched from the listed weather/alert APIs only. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://server.arcgisonline.com https://www.gdacs.org https://gdacs.org; font-src 'self'; connect-src 'self' https://api.open-meteo.com https://air-quality-api.open-meteo.com https://geocoding-api.open-meteo.com https://marine-api.open-meteo.com https://api.bigdatacloud.net https://api.weather.gov https://data.weather.gov.hk; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://server.arcgisonline.com https://www.gdacs.org https://gdacs.org; font-src 'self'; connect-src 'self' https://api.open-meteo.com https://archive-api.open-meteo.com https://air-quality-api.open-meteo.com https://geocoding-api.open-meteo.com https://marine-api.open-meteo.com https://api.bigdatacloud.net https://api.weather.gov https://data.weather.gov.hk; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
   <title>SkyPulse · Live Weather</title>
   <meta name="description" content="Live weather for your exact location: past, present and future conditions, a Pulse Advisor that tells you what to wear or whether to stay in, a live tropical-cyclone tracker and local warnings." />
@@ -175,14 +175,20 @@
         </div>
       </div>
       <div class="chart-legend-row">
+        <div class="seg small" id="srcTabs" role="tablist" aria-label="Data shown for past hours">
+          <button data-s="fc" class="active" role="tab" aria-selected="true">Forecast</button>
+          <button data-s="obs" role="tab" aria-selected="false">Observed</button>
+        </div>
         <div class="seg small" id="rangeTabs" role="group" aria-label="Time range">
           <button data-r="short">±24 h</button>
           <button data-r="mid" class="active">−2 d / +3 d</button>
-          <button data-r="full">−2 d / +7 d</button>
+          <button data-r="week">±7 d</button>
+          <button data-r="full">−7 d / +14 d</button>
         </div>
-        <div class="legend-note"><span class="swatch past"></span>Past (dashed) <span class="swatch now"></span>Now <span class="swatch fut"></span>Forecast</div>
+        <div class="legend-note" id="legendNote"><span class="swatch past"></span>Past (dashed) <span class="swatch now"></span>Now <span class="swatch fut"></span>Forecast</div>
       </div>
       <div class="chart-wrap"><canvas id="mainChart" aria-label="Weather timeline chart"></canvas></div>
+      <p class="muted small chart-note" id="chartNote" hidden></p>
     </section>
 
     <!-- Live feed -->
@@ -202,7 +208,7 @@
 
     <!-- Daily -->
     <section class="card daily-card" data-sec="daily" data-tab="forecast">
-      <div class="card-head"><h2>8-day forecast</h2></div>
+      <div class="card-head"><h2>14-day forecast</h2></div>
       <div id="daily" class="daily"></div>
     </section>
 

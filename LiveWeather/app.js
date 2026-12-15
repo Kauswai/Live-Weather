@@ -34,7 +34,7 @@
   const P = (k) => Prefs.get(k);
 
   const S = {
-    param: 'temp', range: 'mid',
+    param: 'temp', range: 'mid', src: 'fc', obs: null,
     loc: null, mode: 'gps', watchId: null,
     t: null, aq: null, source: null,
     lastFetch: 0, nextFetch: Infinity, fetching: false, fetchToken: 0, hzAt: 0,
@@ -149,15 +149,27 @@
     const { lat, lon } = loc;
     return (lat > 24 && lat < 50 && lon > -125 && lon < -66) || (lat > 51 && lat < 72 && lon > -170 && lon < -129) || (lat > 34 && lat < 72 && lon > -25 && lon < 45);
   }
+  // 7 days back and 14 ahead: the timeline chart's longest range and the daily list
+  const PAST_DAYS = 7, FC_DAYS = 14;
   // coordinates sent to third parties are rounded to 3 decimals (~110 m): plenty for weather, kinder to privacy
   const r3 = (v) => v.toFixed(3);
   /** mode: 'm15' (rich 15-min), 'std' (15-min precipitation only), 'legacy' (fallback with no step limits) */
   const forecastURL = ({ lat, lon }, mode) => 'https://api.open-meteo.com/v1/forecast?' + new URLSearchParams({
     latitude: r3(lat), longitude: r3(lon), timezone: 'auto', timeformat: 'unixtime',
-    past_days: 2, forecast_days: 8, wind_speed_unit: 'kmh',
+    past_days: PAST_DAYS, forecast_days: FC_DAYS, wind_speed_unit: 'kmh',
     current: CURRENT.join(','), hourly: (mode === 'legacy' ? HOURLY : HOURLY.concat(HOURLY_SKY)).join(','), daily: DAILY.join(','),
     minutely_15: mode === 'm15' ? MIN15.join(',') : 'precipitation',
     ...(mode === 'legacy' ? {} : { forecast_minutely_15: 96, past_minutely_15: 4 }),
+  });
+  /* Observed history (chart's Observed tab): Open-Meteo's historical-weather API. Its default "best match" blends the
+   * ECMWF IFS analysis (9 km, updated every 6 h, no delay) with ERA5/ERA5-Land reanalysis (5-day delay): gridded
+   * values that assimilate station, satellite, aircraft and balloon observations, so it is the closest global,
+   * keyless stand-in for "what actually happened". Not every hour up to now is out yet; the chart says where it ends. */
+  const OBS_VARS = { t: 'temperature_2m', rh: 'relative_humidity_2m', dp: 'dew_point_2m', at: 'apparent_temperature', pr: 'precipitation',
+    cc: 'cloud_cover', cl: 'cloud_cover_low', cm: 'cloud_cover_mid', ch: 'cloud_cover_high', ws: 'wind_speed_10m', wg: 'wind_gusts_10m', ps: 'pressure_msl' };
+  const archiveURL = ({ lat, lon }, from, to) => 'https://archive-api.open-meteo.com/v1/archive?' + new URLSearchParams({
+    latitude: r3(lat), longitude: r3(lon), timezone: 'auto', timeformat: 'unixtime', wind_speed_unit: 'kmh',
+    start_date: from, end_date: to, hourly: Object.values(OBS_VARS).join(','),
   });
   const aqURL = ({ lat, lon }, sky = true) => 'https://air-quality-api.open-meteo.com/v1/air-quality?' + new URLSearchParams({
     latitude: r3(lat), longitude: r3(lon), current: 'us_aqi,pm2_5,pm10' + (sky ? ',aerosol_optical_depth,dust,carbon_monoxide,carbon_dioxide,nitrogen_dioxide,sulphur_dioxide,ozone,ammonia,methane,us_aqi_pm2_5,us_aqi_pm10,us_aqi_nitrogen_dioxide,us_aqi_ozone,us_aqi_sulphur_dioxide,us_aqi_carbon_monoxide' : ''), timezone: 'auto',
@@ -273,7 +285,7 @@
     safely('weather effects', applyFx);
     updatePulse();
     [['current conditions', renderHero], ['sun times', renderSun], ['Pulse Advisor', renderPulse], ['detail tiles', renderTiles], ['sun tracker', updateSunTracker], ['moon tracker', updateMoonTracker],
-      ['15-minute outlook', renderQ15], ['chart', renderChart], ['hourly forecast', renderHourly], ['8-day forecast', renderDaily], ['look-back', renderPast], ['status line', renderStatus]]
+      ['15-minute outlook', renderQ15], ['chart', renderChart], ['hourly forecast', renderHourly], ['14-day forecast', renderDaily], ['look-back', renderPast], ['status line', renderStatus]]
       .forEach(([name, fn]) => safely(name, fn));
   }
 
@@ -667,30 +679,96 @@
       ctx.fillStyle = '#fff'; ctx.font = '600 11px Inter, sans-serif'; ctx.textAlign = 'center';
       ctx.fillText('NOW', px, a.top + 9);
       ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.font = '500 10px Inter, sans-serif';
-      ctx.textAlign = 'right'; ctx.fillText('◂ past', px - 6, a.bottom - 6);
+      ctx.textAlign = 'right'; ctx.fillText(chart.$pastLabel || '◂ past', px - 6, a.bottom - 6);
       ctx.textAlign = 'left'; ctx.fillText('forecast ▸', px + 6, a.bottom - 6);
       ctx.restore();
     },
   };
 
+  /* ---------------- observed history ---------------- */
+  /** the place's local calendar date (YYYY-MM-DD) of an instant */
+  const localYMD = (ms) => new Date(ms + (S.t.offset ?? 0)).toISOString().slice(0, 10);
+  /** fetch the observed (analysis/reanalysis) hours for the chart's past; one request per place, refreshed hourly */
+  function loadObserved() {
+    const { H, lat, lon } = S.t; const key = `${r3(lat)},${r3(lon)}`;
+    const o = S.obs;
+    if (o && o.key === key && (o.loading || Date.now() - o.at < (o.err ? 5 : 60) * 60e3)) return;
+    const mine = { key, at: Date.now(), loading: true };
+    S.obs = mine;
+    getJSON(archiveURL({ lat, lon }, localYMD(H.time[0]), localYMD(Date.now())), 15000, 1)
+      .then((d) => {
+        const h = d.hourly || {}; const time = (h.time || []).map((x) => x * 1000);
+        const vals = {}; for (const [k, v] of Object.entries(OBS_VARS)) vals[k] = h[v] || [];
+        // latest hour with a temperature that isn't in the future
+        let until = null; time.forEach((t, i) => { if (t <= Date.now() && num(vals.t[i])) until = t; });
+        Object.assign(mine, { loading: false, time, vals, until, err: null });
+      })
+      .catch((e) => {
+        Object.assign(mine, { loading: false, err: e.message });
+        feed('warn', '🛰️', `Couldn't load observed history (${e.message}). The chart shows the forecast instead.`);
+      })
+      .finally(() => { if (S.obs === mine && S.src === 'obs' && S.t) { S.chartAnimate = true; safely('chart', renderChart); } });
+  }
+  /** observed values of one variable on the forecast's hourly grid (null where there is none, or in the future) */
+  function obsSeries(k) {
+    const { H } = S.t; const o = S.obs; const out = new Array(H.time.length).fill(null);
+    if (!o || !o.time || !o.vals[k]) return out;
+    const now = Date.now();
+    o.time.forEach((t, j) => {
+      const i = Math.round((t - H.time[0]) / HOUR);
+      if (i >= 0 && i < out.length && t <= now && num(o.vals[k][j])) out[i] = o.vals[k][j];
+    });
+    return out;
+  }
+  function chartNote(obsMode) {
+    const el = $('#chartNote'); if (!el) return;
+    const note = $('#legendNote');
+    if (note) note.innerHTML = obsMode
+      ? '<span class="swatch obs"></span>Observed <span class="swatch now"></span>Now <span class="swatch"></span>Model forecast'
+      : '<span class="swatch past"></span>Past (dashed) <span class="swatch now"></span>Now <span class="swatch fut"></span>Forecast';
+    if (!obsMode) { el.hidden = true; return; }
+    const o = S.obs; el.hidden = false;
+    el.textContent = !o || o.loading ? 'Loading observed history…'
+      : o.err ? `Observed history is unavailable right now (${o.err}); showing the model forecast.`
+      : !o.until ? 'No observed hours are available for this place yet; showing the model forecast.'
+      : `Observed: ECMWF IFS analysis and ERA5 reanalysis via Open-Meteo, which blend station, satellite and balloon observations on a ~9 km grid. Latest hour: ${fmtDay(o.until)} ${fmtHM(o.until)}. Hours after that, and everything ahead, are the model forecast (dashed).`;
+  }
+
   function renderChart() {
     if (typeof Chart === 'undefined') return;
     const { H } = S.t; const ni = nowIdx(); const last = H.time.length - 1;
-    const [from, to] = S.range === 'short' ? [ni - 24, ni + 24] : S.range === 'mid' ? [ni - 48, ni + 72] : [0, last];
+    const [from, to] = S.range === 'short' ? [ni - 24, ni + 24] : S.range === 'mid' ? [ni - 48, ni + 72] : S.range === 'week' ? [ni - 168, ni + 168] : [0, last];
+    const obsMode = S.src === 'obs';
+    if (obsMode) loadObserved();
+    chartNote(obsMode);
     const a = clamp(from, 0, last), b = clamp(to, 0, last);
     const times = H.time.slice(a, b + 1);
     const relNow = ni - a + clamp((Date.now() - H.time[ni]) / HOUR, 0, 1);
     const Pm = PARAMS[S.param];
     const narrow = ($('#mainChart').parentElement.clientWidth || 800) < 560;
-    const step = (S.range === 'short' ? 6 : S.range === 'mid' ? 12 : 24) * (narrow ? 2 : 1);
+    const step = (S.range === 'short' ? 6 : S.range === 'mid' ? 12 : 24) * (narrow ? 2 : 1) * (S.range === 'full' ? 2 : 1);
+    // Observed tab: which points are observed (vs. model), per variable key
+    const obsFlags = {};
 
     const datasets = Pm.series.map((s) => {
-      const data = H[s.k].slice(a, b + 1).map((v) => (num(v) ? (s.conv ? s.conv(v) : v) : null));
-      const label = typeof s.label === 'function' ? s.label() : s.label;
+      const fc = H[s.k].slice(a, b + 1);
       const isPast = (i) => i <= relNow;
+      let raw = fc, isObs = null;
+      if (obsMode) {
+        if (OBS_VARS[s.k]) {
+          // observed where there is an observation, the model elsewhere (incl. any gap just before now)
+          const ob = obsSeries(s.k).slice(a, b + 1);
+          isObs = ob.map((v) => num(v));
+          raw = fc.map((v, i) => (isObs[i] ? ob[i] : v));
+        } else raw = fc.map((v, i) => (isPast(i) ? null : v)); // e.g. rain chance: a forecast-only quantity
+        obsFlags[s.k] = isObs;
+      }
+      const data = raw.map((v) => (num(v) ? (s.conv ? s.conv(v) : v) : null));
+      const label = typeof s.label === 'function' ? s.label() : s.label;
+      const solid = (i) => (obsMode ? !!isObs?.[i] : !isPast(i));
       if (s.type === 'bar') {
         return { type: 'bar', label, data, yAxisID: s.axis, order: 2, $unit: s.unit,
-          backgroundColor: data.map((_, i) => hexA(s.color, isPast(i) ? 0.35 : 0.8)), borderRadius: 2, barPercentage: 1, categoryPercentage: 0.8 };
+          backgroundColor: data.map((_, i) => hexA(s.color, solid(i) ? 0.8 : 0.35)), borderRadius: 2, barPercentage: 1, categoryPercentage: 0.8 };
       }
       return {
         type: 'line', label, data, yAxisID: 'y', order: 1,
@@ -701,7 +779,11 @@
           const g = chart.ctx.createLinearGradient(0, ar.top, 0, ar.bottom);
           g.addColorStop(0, hexA(s.color, 0.32)); g.addColorStop(1, hexA(s.color, 0)); return g;
         },
-        segment: {
+        segment: obsMode ? {
+          // solid only between two observed points; model hours are dashed
+          borderDash: (ctx) => (isObs?.[ctx.p0DataIndex] && isObs?.[ctx.p1DataIndex] ? undefined : [5, 4]),
+          borderColor: (ctx) => (isObs?.[ctx.p0DataIndex] && isObs?.[ctx.p1DataIndex] ? undefined : hexA(s.color, 0.6)),
+        } : {
           borderDash: (ctx) => (ctx.p1DataIndex <= relNow ? [5, 4] : undefined),
           borderColor: (ctx) => (ctx.p1DataIndex <= relNow ? hexA(s.color, 0.6) : undefined),
         },
@@ -714,7 +796,7 @@
         grid: { color: (ctx) => (ctx.tick && hourOf(times[ctx.tick.value]) === 0 ? 'rgba(255,255,255,.16)' : 'rgba(255,255,255,.05)') },
         ticks: {
           color: 'rgba(228,236,255,.6)', autoSkip: false, maxRotation: 0,
-          callback: (v) => { const t = times[v]; if (t == null) return null; const h = hourOf(t); if (h % step) return null; return h === 0 ? `${fmtDay(t)} ${fmtDate(t).replace(/^\D+\s/, '')}` : fmtH(t); },
+          callback: (v) => { const t = times[v]; if (t == null) return null; const h = hourOf(t); if (h % step) return null; if (step > 24 && Math.round(v / 24) % (step / 24)) return null; return h === 0 ? `${fmtDay(t)} ${fmtDate(t).replace(/^\D+\s/, '')}` : fmtH(t); },
         },
       },
       y: {
@@ -740,7 +822,12 @@
           tooltip: {
             backgroundColor: 'rgba(10,16,34,.94)', borderColor: 'rgba(255,255,255,.15)', borderWidth: 1, padding: 10, titleColor: '#fff', bodyColor: 'rgba(228,236,255,.9)',
             callbacks: {
-              title: (items) => { const t = times[items[0].dataIndex]; return `${fmtDay(t)} ${fmtDate(t)}, ${fmtHM(t)}${t <= Date.now() ? '  (past)' : ''}`; },
+              title: (items) => {
+                const i = items[0].dataIndex; const t = times[i];
+                const tag = !obsMode ? (t <= Date.now() ? '  (past)' : '')
+                  : Object.values(obsFlags).some((f) => f?.[i]) ? '  (observed)' : t <= Date.now() ? '  (model)' : '  (forecast)';
+                return `${fmtDay(t)} ${fmtDate(t)}, ${fmtHM(t)}${tag}`;
+              },
               label: (it) => { const u = it.dataset.$unit ? it.dataset.$unit() : Pm.unit(); const v = it.parsed.y; return ` ${it.dataset.label}: ${num(v) ? (twoDp ? v.toFixed(2) : Math.abs(v) < 10 ? v.toFixed(1) : Math.round(v)) : '–'} ${u}`; },
             },
           },
@@ -754,6 +841,7 @@
     Chart.defaults.font.family = "'Inter', system-ui, sans-serif";
     S.chart = new Chart($('#mainChart'), { type: 'line', ...config });
     S.chart.$nowPos = relNow;
+    S.chart.$pastLabel = obsMode ? '◂ observed' : null;
     S.chart.draw();
     S.chartAnimate = false;
   }
@@ -1548,7 +1636,7 @@
       $('#app').setAttribute('aria-busy', 'false');
       feed('info', source === 'cache' ? '💾' : '🛰️', source === 'cache'
         ? `Loaded the copy saved ${ago(at)} for ${loc.name || 'this point'} — no new request needed`
-        : `Loaded ${fc.hourly.time.length} hours of data (2 days past → 8 days ahead)${S.t.rich ? ' plus 15-minute steps' : ''} for ${loc.name || 'this point'}, grid elevation ${Math.round(fc.elevation)} m`);
+        : `Loaded ${fc.hourly.time.length} hours of data (${PAST_DAYS} days past → ${FC_DAYS} days ahead)${S.t.rich ? ' plus 15-minute steps' : ''} for ${loc.name || 'this point'}, grid elevation ${Math.round(fc.elevation)} m`);
     }
     feedAfterRefresh(reason);
     hideGate();
@@ -1625,7 +1713,7 @@
     // a GPS fix has no name yet: reuse one saved for this spot instead of asking the reverse geocoder again
     if (!loc.name && hasCache()) { const p = WxCache.place(loc.lat, loc.lon); if (p) Object.assign(loc, p); }
     S.loc = loc;
-    if (changedPlace) { S.prevSnap = null; S.prevPulse = null; S.hz = null; S.announced.clear(); S.chartAnimate = true; }
+    if (changedPlace) { S.prevSnap = null; S.prevPulse = null; S.hz = null; S.announced.clear(); S.chartAnimate = true; S.obs = null; }
     if (why) feed('info', loc.source === 'gps' ? '📍' : '🔎', why);
     renderStatus();
     refresh('location');
@@ -1775,6 +1863,12 @@
   $('#paramTabs').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     S.param = b.dataset.p; setSeg('#paramTabs', 'p', S.param); S.chartAnimate = true; if (S.t) renderChart();
+  });
+  $('#srcTabs').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    S.src = b.dataset.s; setSeg('#srcTabs', 's', S.src);
+    document.querySelectorAll('#srcTabs button').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.s === S.src)));
+    S.chartAnimate = true; if (S.t) renderChart();
   });
   $('#rangeTabs').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
