@@ -26,9 +26,16 @@
     if (st.map) return true;
     if (typeof L === 'undefined') { $('#tcMap').innerHTML = '<p class="muted" style="padding:16px">Map library failed to load.</p>'; return false; }
     st.map = L.map('tcMap', { zoomControl: true, attributionControl: true, worldCopyJump: false, scrollWheelZoom: false, minZoom: 1, maxZoom: 10, zoomSnap: 0.5 });
-    const esri = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/';
-    L.tileLayer(esri + 'World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom: 13, attribution: 'Tiles &copy; Esri — Esri, HERE, Garmin, &copy; OpenStreetMap contributors', referrerPolicy: 'strict-origin-when-cross-origin' }).addTo(st.map);
-    L.tileLayer(esri + 'World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxZoom: 13, pane: 'overlayPane', opacity: 0.85 }).addTo(st.map);
+    // basemap below, then Antarctic ice shelves (the Esri canvas tiles leave them out, so the Ross, Ronne-Filchner
+    // and other shelves read as open sea), then gridlines, then the place-name reference layer and the storms
+    st.map.createPane('ice').style.zIndex = 250;
+    st.map.createPane('grid').style.zIndex = 260;
+    st.map.getPane('grid').style.pointerEvents = 'none';
+    st.grid = L.layerGroup().addTo(st.map);
+    st.gridR = L.svg({ pane: 'grid', padding: 0.2 });
+    setBase();
+    loadIce();
+    st.map.on('moveend zoomend resize', () => safe('grid', drawGrid));
     st.g = Object.fromEntries(['cone', 'sel', 'radii', 'past', 'track', 'time', 'you', 'storms'].map((k) => [k, L.layerGroup().addTo(st.map)]));
     // wheel-zoom only once the map has focus (or is full screen), so the page still scrolls past it
     st.map.on('focus', () => st.map.scrollWheelZoom.enable());
@@ -38,6 +45,65 @@
     st.map.on('zoomend', () => { st.zooming = false; if (st.pending) { st.pending = false; safe('map', draw); } });
     st.map.setView([20, st.loc ? st.loc.lon : 0], 2);
     return true;
+  }
+
+  /* ------------------------------------------------- basemap, ice, grid */
+  const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+  const TILE_OPT = { referrerPolicy: 'strict-origin-when-cross-origin' };
+  const BASES = {
+    dark: {
+      base: [ESRI + 'Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom: 13, attribution: 'Tiles &copy; Esri — Esri, HERE, Garmin, &copy; OpenStreetMap contributors' }],
+      ref: [ESRI + 'Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxZoom: 13, opacity: 0.85 }],
+      ice: { fillColor: '#434447', fillOpacity: 1 }, grid: '#ffffff', gridOp: [0.18, 0.4], cls: 'base-dark',
+    },
+    terrain: {
+      base: [ESRI + 'World_Terrain_Base/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 9, maxZoom: 13, className: 'tiles-terrain', attribution: 'Tiles &copy; Esri — Esri, USGS, NOAA' }],
+      ref: [ESRI + 'Reference/World_Reference_Overlay/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 13, maxZoom: 13, opacity: 0.9 }],
+      ice: { fillColor: '#f2f5f8', fillOpacity: 0.85 }, grid: '#0b1530', gridOp: [0.22, 0.45], cls: 'base-terrain',
+    },
+  };
+  const base = () => BASES[Prefs.get('mapBase')] || BASES.dark;
+  function setBase() {
+    const b = base();
+    (st.tiles || []).forEach((t) => t.remove());
+    st.tiles = [L.tileLayer(b.base[0], { ...TILE_OPT, ...b.base[1] }).addTo(st.map), L.tileLayer(b.ref[0], { ...TILE_OPT, ...b.ref[1], pane: 'overlayPane' }).addTo(st.map)];
+    const c = st.map.getContainer();
+    Object.values(BASES).forEach((x) => c.classList.toggle(x.cls, x === b));
+    if (st.ice) st.ice.setStyle(b.ice);
+    drawGrid();
+  }
+  /** Natural Earth ice shelves, drawn once per 360° so they follow the map's unwrapped longitudes */
+  function loadIce() {
+    fetch('vendor/naturalearth/ice-shelves.json').then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))).then((d) => {
+      if (!st.map || st.ice) return;
+      const rings = [];
+      for (const off of [-720, -360, 0, 360, 720]) for (const poly of d.polygons) rings.push(poly.map((ring) => ring.map(([lo, la]) => [la, lo + off])));
+      st.ice = L.polygon(rings, { pane: 'ice', renderer: L.canvas({ pane: 'ice', padding: 0.3 }), stroke: false, interactive: false, ...base().ice }).addTo(st.map);
+    }).catch((e) => console.warn('SkyPulse: ice shelves', e));
+  }
+  const fmtLat = (v) => (v === 0 ? '0°' : Math.abs(v) + '°' + (v > 0 ? 'N' : 'S'));
+  const fmtLon = (v) => { const n = ((((v + 180) % 360) + 360) % 360) - 180; return n === 0 || n === -180 ? (n ? '180°' : '0°') : Math.abs(n) + '°' + (n > 0 ? 'E' : 'W'); };
+  /** latitude/longitude lines with edge labels, spaced for the zoom level */
+  function drawGrid() {
+    if (!st.map || !st.grid || !st.map._loaded) return;
+    st.grid.clearLayers();
+    if (!layers().grid) return;
+    const z = st.map.getZoom(), bb = st.map.getBounds(), sz = st.map.getSize(), b = base();
+    if (!sz.x || !sz.y) return;
+    const step = z < 2.5 ? 30 : z < 3.5 ? 15 : z < 4.5 ? 10 : z < 5.5 ? 5 : z < 7 ? 2 : 1;
+    const S = Math.max(bb.getSouth(), -85), N = Math.min(bb.getNorth(), 85), W = bb.getWest(), E = bb.getEast();
+    const line = (pts, major) => L.polyline(pts, { pane: 'grid', renderer: st.gridR, interactive: false, color: b.grid, weight: major ? 0.9 : 0.6, opacity: b.gridOp[major ? 1 : 0] }).addTo(st.grid);
+    const label = (ll, text, cls) => L.marker(ll, { pane: 'grid', interactive: false, keyboard: false, icon: L.divIcon({ className: 'grid-lbl ' + cls, html: text, iconSize: null }) }).addTo(st.grid);
+    for (let lat = Math.ceil(S / step) * step; lat <= N; lat += step) {
+      line([[lat, W - 1], [lat, E + 1]], lat === 0);
+      const y = st.map.latLngToContainerPoint([lat, W]).y;
+      if (y > 92 && y < sz.y - 44) label(st.map.containerPointToLatLng([2, y]), fmtLat(lat), 'lat');
+    }
+    for (let lon = Math.ceil(W / step) * step; lon <= E; lon += step) {
+      line([[-85.06, lon], [85.06, lon]], lon % 180 === 0);
+      const x = st.map.latLngToContainerPoint([N, lon]).x;
+      if (x > 56 && x < sz.x - 56) label(st.map.containerPointToLatLng([x, 2]), fmtLon(lon), 'lon');
+    }
   }
 
   /** a reference longitude that keeps every storm (and you) on one continuous strip of map */
@@ -330,15 +396,22 @@
     const chips = $('#spLayers');
     const renderChips = () => {
       const lay = layers();
-      chips.innerHTML = Prefs.LAYERS.map(([id, label]) => `<button type="button" class="chip small${lay[id] ? ' on' : ''}" data-layer="${id}" aria-pressed="${!!lay[id]}">${label}</button>`).join('');
+      const mb = Prefs.get('mapBase');
+      chips.innerHTML = `<span class="seg-chips" role="group" aria-label="Basemap">${Prefs.OPT.mapBase.map(([id, label]) => `<button type="button" class="chip small${mb === id ? ' on' : ''}" data-base="${id}" aria-pressed="${mb === id}">${label}</button>`).join('')}</span>` +
+        Prefs.LAYERS.map(([id, label]) => `<button type="button" class="chip small${lay[id] ? ' on' : ''}" data-layer="${id}" aria-pressed="${!!lay[id]}">${label}</button>`).join('');
     };
     renderChips();
     chips.addEventListener('click', (e) => {
+      const mb = e.target.closest('[data-base]'); if (mb) { Prefs.set('mapBase', mb.dataset.base); return; }
       const b = e.target.closest('[data-layer]'); if (!b) return;
       const lay = layers(); lay[b.dataset.layer] = !lay[b.dataset.layer];
       Prefs.set('stormLayers', lay);
     });
-    Prefs.on((changed) => { if (changed.has('stormLayers')) { renderChips(); if (st.loc) draw(); } });
+    Prefs.on((changed) => {
+      if (changed.has('stormLayers') || changed.has('mapBase')) renderChips();
+      if (changed.has('stormLayers')) { if (st.loc) draw(); safe('grid', drawGrid); }
+      if (changed.has('mapBase') && st.map) safe('basemap', setBase);
+    });
     $('#stormList').addEventListener('click', (e) => { const b = e.target.closest('.storm-row'); if (b) select(b.dataset.key); });
     $('#spWorld').addEventListener('click', fitAll);
     $('#spFull').addEventListener('click', () => setFull(!st.full));

@@ -1,10 +1,10 @@
 /* SkyPulse service worker: offline app shell (all libraries are self-hosted), network-first cyclone feed.
  * Weather APIs and map tiles are never cached here; the app keeps its own short-lived weather cache. */
-const VERSION = 'skypulse-v17';
+const VERSION = 'skypulse-v18';
 const SHELL = [
   './', 'index.html', 'styles.css', 'guard.js', 'app.js', 'icons.js', 'settings.js', 'cache.js', 'sun.js', 'moon.js', 'fx.js', 'pulse.js', 'sky.js', 'hazards.js', 'storms.js', 'stations.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon.svg',
-  'vendor/chartjs/chart.umd.js', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css',
+  'vendor/chartjs/chart.umd.js', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'vendor/naturalearth/ice-shelves.json',
   'vendor/inter/inter-latin-wght-normal.woff2', 'vendor/inter/inter-latin-ext-wght-normal.woff2',
 ];
 

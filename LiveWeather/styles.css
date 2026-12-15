@@ -624,6 +624,15 @@ html, body { overflow-x: clip; }
    ===================================================================== */
 .storms-panel { border-color: rgba(255,255,255,.18); }
 .sp-layers { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 12px; }
+.seg-chips { display: inline-flex; gap: 4px; padding-right: 8px; margin-right: 2px; border-right: 1px solid var(--stroke); }
+/* terrain tiles are bright: tone them down so the white cones and labels still read */
+.tiles-terrain { filter: brightness(.82) saturate(.9); }
+.leaflet-container.base-terrain { background: #a9c4d8; }
+.grid-lbl { pointer-events: none; }
+.grid-lbl span, .grid-lbl { font-size: 10px; line-height: 1; white-space: nowrap; color: rgba(255,255,255,.62); text-shadow: 0 0 3px rgba(0,0,0,.9); }
+.grid-lbl.lat { transform-origin: left; margin-top: -5px; }
+.grid-lbl.lon { margin-left: -12px; width: 24px !important; text-align: center; }
+.base-terrain .grid-lbl { color: rgba(11,21,48,.8); text-shadow: 0 0 3px rgba(255,255,255,.9); }
 .chip.small { padding: 5px 10px; font-size: 12px; }
 .chip.small:not(.on) { color: var(--muted); }
 .sp-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: stretch; }
