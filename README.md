@@ -84,7 +84,7 @@ Then open <http://localhost:8090>. Browsers allow geolocation only on HTTPS or `
 
 **Preview any precipitation effect:** add `?fx=drizzle`, `light`, `moderate`, `heavy`, `storm`, `hail`, `cyclone`, `snow`, `fog`, `clouds` or `stars` to the URL. Add `?tab=storms` (or `now`, `forecast`, `alerts`, `sun`, `feed`) to open a specific tab on a phone.
 
-**Checks:** `node tests/pulse.test.mjs` runs without dependencies; the browser smoke test is described in [tests/README.md](tests/README.md).
+**Checks:** every run of the Pages workflow first runs the four logic suites and the browser smoke test, and nothing is deployed unless they pass. To run them yourself: `node tests/pulse.test.mjs` (and the other `*.test.mjs`) need no dependencies; the browser smoke test is described in [tests/README.md](tests/README.md).
 
 ## Enabling GitHub Pages (one-time)
 Repository **Settings → Pages → Build and deployment → Source: GitHub Actions**. You can also redeploy by hand from **Actions → Deploy site to GitHub Pages → Run workflow**.
