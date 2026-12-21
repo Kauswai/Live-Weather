@@ -1,6 +1,7 @@
 {
   "name": "skypulse-tests",
   "private": true,
+  "license": "MPL-2.0",
   "description": "Dev-only checks for the SkyPulse site (not deployed).",
   "type": "module",
   "scripts": {
