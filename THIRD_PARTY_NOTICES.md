@@ -1,6 +1,7 @@
 # Third-party notices
 
-SkyPulse's own code (everything outside `LiveWeather/vendor/`) was written for this project. This file lists what it
+SkyPulse's own code (everything outside `LiveWeather/vendor/`) was written for this project and is licensed under the
+Mozilla Public License 2.0 (see `LICENSE`). This file lists what it
 includes or uses from others, and under which terms.
 
 ## Bundled software and fonts (`LiveWeather/vendor/`)

@@ -110,3 +110,6 @@ GitHub pauses scheduled workflows in repositories with no activity for 60 days. 
 - Full list with licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 > Cyclone impacts at your location are SkyPulse **estimates**, derived from agency wind radii and forecast models. Always follow the official warnings and evacuation orders from your national meteorological service and local authorities.
+
+## Licence
+SkyPulse's own code is licensed under the [Mozilla Public License 2.0](LICENSE) (MPL-2.0). You may use it, including in closed or commercial products, but changes you make to SkyPulse's own files must be published under the MPL-2.0. Bundled libraries keep their own licences, and weather, cyclone and map data stay under their providers' terms; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The free Open-Meteo API is for non-commercial use only.
