@@ -28,7 +28,7 @@ You can install it on a phone as an app.
 | 💾 **On-device cache** | The last forecast for up to 8 places is kept on the device for 15–30 min (your choice). Opening the app or a searched place again in that time uses it instead of a new request. If the network is down, the newest saved copy is shown and marked "offline copy". |
 | 🎛️ **Settings** | <ul><li>Units for each quantity (°C/°F; km/h, mph, m/s or knots; mm or inches; hPa, inHg or mmHg; km or miles) and a 12 or 24-hour clock.</li><li>Appearance: live-sky, night, black (OLED) or high-contrast theme, accent colour, compact density, and full, lite or no weather effects.</li><li>Layout: show, hide and reorder every section, choose the detail tiles, and pick the start tab.</li><li>Pulse profile, location on opening, 15-minute data, cache duration, and "clear saved data".</li></ul> |
 | 📰 **Live feed** | Logs changes, new warnings, cyclone threat changes, rain onset, sunset, UV and strong gusts. |
-| 📈 **Past · Present · Future** | One interactive chart from 7 days back to 14 days ahead, with a "now" marker. A **Forecast / Observed** switch: Forecast shows what the model had for past hours; Observed swaps in the observation-based ECMWF IFS analysis and ERA5 reanalysis (Open-Meteo historical-weather API) up to the latest available hour. |
+| 📈 **Past · Present · Future** | One interactive chart, up to 7 days back and 16 ahead, with a "now" marker. <ul><li>**Models:** Auto, GFS (16 days), ECMWF (15), ICON (7), or all three together.</li><li>**Forecast / Observed:** Observed shows the observation-based ECMWF IFS analysis and ERA5 reanalysis (Open-Meteo historical-weather API) up to the latest available hour.</li><li>**Check the forecast:** overlay observations on past forecasts, or past forecasts on observations, for forecasts made 1 to 7 days before, with each model's average error and bias.</li><li>**Phones:** the plot scrolls sideways at a readable scale; tap it for values.</li></ul> |
 | 🧭 **Current conditions** | Feels like, humidity, dew point, cloud layers, wind, pressure tendency, rain, nowcast, UV, visibility, air quality, moon phase. Under cyclone winds or rain bands, storm warnings, or windstorm criteria, the condition reads **Stormy** instead of "Showers", with a wind-driven icon and the reason. |
 | 🎨 **Sky colour** | What the sky over you should look like now (deep blue, milky haze, dusty yellow, grey overcast, golden low sun…) and why. It is estimated from cloud at each level, aerosols and dust, humidity from the surface to 9 km, and the sun's height. |
 | 🗓️ **Forecasts** | Next-24-hour strip, 14-day outlook, and a look back at the last 48 hours. |
@@ -51,6 +51,7 @@ Live-Weather/
 │   ├── hazards.js            cyclone threat analysis, warnings, storm detail card
 │   ├── storms.js             cyclone tracker: world map, time slider, storm list, intensity chart
 │   ├── fx.js                 canvas precipitation and storm effects
+│   ├── models.js             forecast models for the chart: requests, ranges, forecast-vs-observed scores
 │   ├── sun.js                solar position, sunrise/sunset/twilight maths (NOAA equations), year-chart markers
 │   ├── moon.js               lunar position, rise/set, phases and distance
 │   ├── sky.js                sky colour and shade commentary

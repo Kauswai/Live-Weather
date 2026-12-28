@@ -55,9 +55,19 @@ async function route(ctx, sc, hits) {
     switch (u.host) {
       case 'api.open-meteo.com':
         if (u.pathname.startsWith('/v1/elevation')) return json(F.elevation(url, place));
+        if (u.searchParams.get('models')) { // one of the chart's models: the newer id style is refused here, so the app must fall back
+          const m = u.searchParams.get('models'); hits.models = [...(hits.models || []), m];
+          if (/^(ncep|dwd)_/.test(m)) return r.fulfill({ status: 400, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"error":true}' });
+          return json(F.forecast(url, sc.wx, place, sc.now));
+        }
         hits.forecast = (hits.forecast || 0) + 1;
         hits.lastForecastURL = url;
         return json(F.forecast(url, sc.wx, place, sc.now));
+      case 'previous-runs-api.open-meteo.com': {
+        const m = u.searchParams.get('models') || 'auto'; hits.runs = [...(hits.runs || []), m];
+        if (/^(ncep|dwd)_/.test(m)) return r.fulfill({ status: 400, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"error":true}' });
+        return json(F.forecast(url, sc.wx, place, sc.now));
+      }
       case 'archive-api.open-meteo.com': hits.archive = (hits.archive || 0) + 1; return json(F.archive(url, sc.wx, place, sc.now));
       case 'air-quality-api.open-meteo.com': return json(F.airQuality(sc.wx));
       case 'marine-api.open-meteo.com': return json(F.marine(url));
@@ -83,6 +93,52 @@ async function newPage(browser, sc, vp, hits, state, extra = {}) {
   page.on('console', (m) => { if (m.type() === 'error' && !/favicon|Failed to load resource.*(404|ERR_FAILED)/.test(m.text())) problems.push('console: ' + m.text()); if (/Content Security Policy|Refused to/.test(m.text())) problems.push('csp: ' + m.text()); });
   page.on('dialog', (d) => { problems.push('DIALOG (XSS?): ' + d.message()); d.dismiss(); });
   return { ctx, page, problems };
+}
+
+/** timeline chart: model switching, each model's own range, and the forecast-against-observed overlay in both directions */
+async function modelChecks(page, hits, name, vp) {
+  const chart = () => page.evaluate(() => { const c = Chart.getChart(document.querySelector('#mainChart')); return { hours: c.data.labels.length, sets: c.data.datasets.map((d) => ({ label: d.label, n: d.data.filter((v) => v != null).length, past: d.data.slice(0, 24).filter((v) => v != null).length })) }; });
+  const has = (re) => page.waitForFunction((src) => { const c = Chart.getChart(document.querySelector('#mainChart')); return new RegExp(src).test(c.data.datasets.filter((d) => d.data.slice(0, 24).some((v) => v != null)).map((d) => d.label).join('|')); }, re, { timeout: 6000 }).catch(async () => fail(`chart never showed ${re}: ` + JSON.stringify(await chart())));
+  const shot = (tag) => page.waitForTimeout(700).then(() => page.locator('[data-sec="chart"]').screenshot({ path: join(OUT, `${name}-${tag}.png`), style: '#tabbar, .topbar { visibility: hidden !important }' }));
+  const max = () => page.locator('#aheadSel option').last().getAttribute('value');
+  for (const [m, days] of [['gfs', '16'], ['ecmwf', '15'], ['icon', '7']]) {
+    await page.locator(`#modelTabs button[data-m="${m}"]`).click(); await has('Temperature');
+    if (await max() !== days) fail(`${m} offers up to ${await max()} days ahead, want ${days}`);
+  }
+  await page.locator('#modelTabs button[data-m="all"]').click(); await has('GFS\\|ECMWF\\|ICON');
+  await page.locator('#aheadSel').selectOption('16'); await shot('all-models');
+  const span = await chart(); if (span.hours < 16 * 24) fail(`all-model range is only ${span.hours} hours`);
+  if (span.sets[2].n >= span.sets[0].n) fail('ICON line should end before GFS');
+  // forecast tab + observations
+  await page.locator('#aheadSel').selectOption('1'); await page.locator('#backSel').selectOption('7');
+  await page.locator('#verifyBtn').click(); await has('GFS\\|ECMWF\\|ICON\\|Observed');
+  await page.waitForFunction(() => document.querySelectorAll('#verifyScore em').length === 1, null, { timeout: 5000 }).catch(() => fail('no closest model marked'));
+  const sc = await page.locator('#verifyScore').innerText();
+  if ((sc.match(/off by/g) || []).length !== 3) fail('verification scores missing: ' + sc);
+  console.log('  scores: ' + sc.replace(/\n/g, ' '));
+  await shot('verify-all');
+  // observed tab + past forecast of one model, other lead time, rain totals
+  await page.locator('#srcTabs button[data-s="obs"]').click(); await page.locator('#modelTabs button[data-m="ecmwf"]').click(); await has('ECMWF forecast\\|Observed');
+  if (await page.locator('#verifyBtn').innerText() !== 'Overlay past forecast') fail('overlay button not relabelled on the Observed tab');
+  const before = hits.runs.length; await page.locator('#leadSel').selectOption('3'); await page.waitForTimeout(500);
+  if (hits.runs.length !== before + 1) fail(`lead time change made ${hits.runs.length - before} requests (want 1)`);
+  await shot('verify-observed');
+  for (const p of ['hum', 'cloud', 'rain', 'wind', 'press']) { await page.locator(`#paramTabs button[data-p="${p}"]`).click(); await page.waitForTimeout(150); if (!(await page.locator('#verifyScore').innerText()).trim()) fail(`no score for ${p}`); }
+  if (hits.runs.length !== before + 1) fail('switching parameters re-fetched the past forecasts');
+  await page.locator('#paramTabs button[data-p="rain"]').click(); await shot('verify-rain');
+  // ECMWF here has no rain chance: said in words, not an empty line
+  await page.locator('#verifyBtn').click(); await page.locator('#srcTabs button[data-s="fc"]').click(); await page.locator('#paramTabs button[data-p="rain"]').click();
+  if (!/doesn't provide rain chance/.test(await page.locator('#chartNote').textContent())) fail('missing variable not explained');
+  if (vp === 'phone') {
+    await page.locator('#paramTabs button[data-p="temp"]').click(); await page.waitForTimeout(700);
+    const g = await page.evaluate(() => { const s = document.querySelector('#chartScroll'); return { sw: s.scrollWidth, cw: s.clientWidth, axis: document.querySelector('#axisL').clientWidth, h: s.clientHeight }; });
+    if (g.sw < g.cw * 1.5 || g.axis < 20 || g.h < 300) fail('phone chart not scrollable/readable: ' + JSON.stringify(g));
+    await page.locator('#chartScroll').tap({ position: { x: 150, y: 120 } }); await page.waitForTimeout(200);
+    if (!/Temperature \S+/.test(await page.locator('#chartRead').innerText())) fail('tapping the chart shows no values: ' + await page.locator('#chartRead').innerText());
+    await shot('phone-tap');
+  }
+  await page.locator('#modelTabs button[data-m="auto"]').click(); await page.locator('#paramTabs button[data-p="temp"]').click();
+  await page.locator('#backSel').selectOption('2'); await page.locator('#aheadSel').selectOption('3'); await page.waitForTimeout(600);
 }
 
 const browser = await chromium.launch();
@@ -123,8 +179,12 @@ for (const sc of SCENARIOS) {
     // timeline chart: 7 days back and 14 ahead; the Observed tab loads history once and says where it ends
     if (vp === 'desktop' || sc.name === 'nyc-calm') {
       if (vp === 'phone') { await page.locator('#tabbar button[data-tab="forecast"]').click(); await page.waitForTimeout(400); }
+      if (vp === 'phone') {
+        const x = await page.evaluate(() => { const c = Chart.getChart(document.querySelector('#mainChart')), s = document.querySelector('#chartScroll'); return (c.scales.x.getPixelForValue(c.$nowPos) - c.chartArea.left - s.scrollLeft) / s.clientWidth; });
+        if (!(x > 0.2 && x < 0.4)) fail(`phone chart opens with "now" at ${Math.round(x * 100)}% of the width, want about 30%`);
+      }
       if (await page.locator('#daily .day').count() !== 14) fail(`daily list has ${await page.locator('#daily .day').count()} days, not 14`);
-      await page.locator('#rangeTabs button[data-r="full"]').click();
+      await page.locator('#backSel').selectOption('7'); await page.locator('#aheadSel').selectOption('14');
       const span = await page.evaluate(() => { const c = window.Chart && Chart.getChart(document.querySelector('#mainChart')); return c ? c.data.labels.length : 0; });
       if (span < 20 * 24) fail(`full chart range is only ${span} hours`);
       await page.locator('#srcTabs button[data-s="obs"]').click();
@@ -135,7 +195,8 @@ for (const sc of SCENARIOS) {
       await page.locator('[data-sec="chart"]').screenshot({ path: join(OUT, `${sc.name}-${vp}-observed.png`) });
       await page.locator('#srcTabs button[data-s="fc"]').click();
       if (!(await page.locator('#chartNote').isHidden())) fail('observed note still shown on the Forecast tab');
-      await page.locator('#rangeTabs button[data-r="mid"]').click();
+      await page.locator('#backSel').selectOption('2'); await page.locator('#aheadSel').selectOption('3');
+      await modelChecks(page, hits, `${sc.name}-${vp}`, vp);
     }
     const sw = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     if (sw > 1) fail(`page scrolls horizontally by ${sw}px`);
@@ -146,7 +207,7 @@ for (const sc of SCENARIOS) {
     await page.waitForTimeout(800);
     if ((hits.forecast || 0) !== before) fail(`reload re-fetched the forecast (${before} → ${hits.forecast}) instead of using the cache`);
     if (hits.reverse > 1) fail(`reverse geocoder called ${hits.reverse}×`);
-    problems.forEach(fail);
+    problems.filter((x) => !/status of 400/.test(x)).forEach(fail);   // the refused model ids above
     console.log(`  requests: ${Object.entries(hits).filter(([k]) => k !== 'lastForecastURL').map(([k, v]) => `${k}=${v}`).join(' ')}`);
     if (sc.name === 'nyc-calm' && vp === 'desktop') console.log('  forecast URL: ' + hits.lastForecastURL);
     await ctx.close();

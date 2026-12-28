@@ -342,7 +342,28 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .swatch.fut { border-top-style: solid; border-color: var(--warm); }
 .swatch.obs { border-top-style: solid; border-color: var(--warm); border-top-width: 3px; }
 .chart-note { margin: 8px 2px 0; line-height: 1.45; }
-.chart-wrap { position: relative; height: 330px; }
+.chart-ctl { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.chart-sel { display: inline-flex; align-items: center; gap: 12px; font-size: 12px; color: var(--muted); }
+.chart-sel select { margin-left: 4px; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--stroke); background: var(--sky-c); color: var(--text); font: inherit; font-size: 12px; }
+#verifyBtn.on { border-color: var(--accent); color: var(--text); background: rgba(124,196,255,.2); }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.chart-legend button { display: inline-flex; align-items: center; gap: 6px; padding: 3px 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+.chart-legend button.off { opacity: .45; text-decoration: line-through; }
+.chart-legend i, .verify i { flex: none; width: 14px; height: 3px; border-radius: 2px; }
+.verify { display: flex; flex-wrap: wrap; gap: 6px 8px; margin-bottom: 10px; font-size: 12.5px; }
+.verify > div { display: flex; align-items: center; gap: 8px; padding: 7px 11px; border-radius: 12px; background: rgba(0,0,0,.16); border: 1px solid var(--stroke); }
+.verify b { font-weight: 600; }
+.verify em { font-style: normal; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: rgba(255,255,255,.16); }
+.chart-read { min-height: 38px; margin-bottom: 4px; font-size: 13px; line-height: 1.45; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chart-read b { color: var(--text); font-weight: 600; white-space: nowrap; }
+/* On phones the plot is wider than the screen and scrolls sideways; the axes are copied to canvases that stay put */
+.chart-wrap { position: relative; height: 330px; display: flex; }
+.chart-scroll { flex: 1; min-width: 0; height: 100%; }
+.chart-scroll.wide { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.chart-scroll.wide::-webkit-scrollbar { display: none; }
+.chart-clip { position: relative; height: 100%; overflow: hidden; }
+.chart-inner { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+.chart-axis { flex: none; height: 100%; }
 
 /* ---------- Feed ---------- */
 .feed-card { display: flex; flex-direction: column; max-height: 470px; }
@@ -442,7 +463,18 @@ main[aria-busy="true"] .tiles:empty { min-height: 150px; border-radius: var(--ra
   .tile { min-height: 140px; padding: 14px; }
   .tile .t-val { font-size: 24px; }
   .compass { width: 48px; height: 48px; top: 30px; right: 8px; }
-  .chart-wrap { height: 260px; }
+  .chart-wrap { height: clamp(300px, 46vh, 400px); }
+  .chart-ctl .seg { max-width: 100%; }
+  .chart-ctl .seg button { padding: 8px 11px; font-size: 13px; }
+  .chart-ctl .chip { padding: 9px 13px; }
+  .chart-sel, .chart-legend button { font-size: 13px; }
+  .chart-sel select { padding: 8px; font-size: 16px; } /* iOS zooms the page into anything smaller */
+  .verify > div { flex: 1 1 100%; }
+  /* scores under the plot, so the plot itself is on screen sooner */
+  .chart-card { display: flex; flex-direction: column; }
+  .chart-card > .verify { order: 1; margin: 10px 0 0; } .chart-card > .chart-note { order: 2; }
+  .chart-legend-row .legend-note { display: none; }
+  .chart-legend-row { margin-bottom: 4px; }
   .day { grid-template-columns: 70px 34px 44px 36px 1fr 36px; gap: 6px; font-size: 13px; }
   .feed-card { max-height: 380px; }
   .pulse-body { gap: 12px; }
@@ -581,6 +613,7 @@ main[aria-busy="true"] .tiles:empty { min-height: 150px; border-radius: var(--ra
   main[data-active="feed"] .feed { overflow: visible; }
 
   .card { padding: 16px; border-radius: 18px; }
+  .chart-card, .q15-card { padding-left: 10px; padding-right: 10px; }
   .status-line { font-size: 12px; }
   .warn-list .warn { grid-template-columns: 32px 1fr; gap: 10px; padding: 11px 12px; }
   .w-ico { width: 32px; height: 32px; font-size: 16px; }
@@ -610,7 +643,7 @@ main[aria-busy="true"] .tiles:empty { min-height: 150px; border-radius: var(--ra
 /* Chart parameter tabs scroll sideways instead of widening the page (phones zoom out otherwise) */
 #paramTabs { max-width: 100%; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 #paramTabs::-webkit-scrollbar { display: none; }
-#paramTabs button, #rangeTabs button { white-space: nowrap; flex: none; }
+#paramTabs button, #modelTabs button { white-space: nowrap; flex: none; }
 /* safety net: nothing may widen the layout viewport */
 html, body { overflow-x: clip; }
 
@@ -620,6 +653,7 @@ html, body { overflow-x: clip; }
 .q15-chip { font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 999px; color: #0c1a3a; background: var(--accent); margin-right: 4px; }
 .q15-sum { margin: -4px 0 10px; font-size: 14px; line-height: 1.5; }
 .q15-wrap { position: relative; height: 230px; }
+@media (max-width: 760px) { .q15-wrap { height: 280px; } }
 
 /* =====================================================================
    Cyclone tracker panel

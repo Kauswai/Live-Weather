@@ -78,7 +78,18 @@ export function forecast(url, scenario, place, now = Date.now()) {
   if (hv.length) {
     const time = []; for (let t = start; t < end; t += HOUR) time.push(t / 1000);
     out.hourly = { time };
-    for (const v of hv) out.hourly[v] = time.map((s) => series(v, shape, (s * 1000 - now) / HOUR, lhOf(s * 1000), place));
+    // each model leans its own way, and forecasts made earlier (…_previous_dayN) are further off; ICON ends after 7.5 days
+    const id = q.get('models') || '', lean = /gfs/.test(id) ? 1.4 : /ecmwf/.test(id) ? -0.6 : /icon/.test(id) ? 0.8 : 0;
+    for (const v of hv) {
+      const [, name, lead] = v.match(/^(.*?)(?:_previous_day(\d))?$/);
+      out.hourly[v] = time.map((s) => {
+        const h = (s * 1000 - now) / HOUR;
+        if (/icon/.test(id) && h > 180) return null;
+        if (/ecmwf/.test(id) && name === 'precipitation_probability') return null;
+        const x = series(name, shape, h, lhOf(s * 1000), place), off = lean + (lead ? lead * 0.5 * Math.sin(h / 11) : 0);
+        return !id && !lead ? x : /temperature|dew_point|pressure/.test(name) ? +(x + off).toFixed(1) : /humidity|cloud/.test(name) ? Math.min(100, Math.max(0, Math.round(x + off * 5))) : /wind/.test(name) ? +Math.max(0, x + off * 2).toFixed(1) : name === 'precipitation' && x ? +Math.max(0, x + off / 2).toFixed(1) : x;
+      });
+    }
   }
   const mv = (q.get('minutely_15') || '').split(',').filter(Boolean);
   if (mv.length) {

@@ -1,14 +1,14 @@
 /* SkyPulse — live weather for your location.
  * Data: Open-Meteo forecast (incl. 15-minute data for the US & Europe) + air-quality APIs (no key), BigDataCloud
  * reverse geocoding. Uses Prefs/Layout (settings.js), WxCache (cache.js), Pulse (pulse.js), Hazards (hazards.js),
- * Storms (storms.js), Sky (sky.js), FX (fx.js), Solar (sun.js) and WX (icons.js).
+ * Storms (storms.js), Models (models.js), Sky (sky.js), FX (fx.js), Solar (sun.js) and WX (icons.js).
  */
 (() => {
   'use strict';
 
   // Right after a deploy the browser can still hold the previous release's page, which then loads this newer
   // script without the elements and modules it needs: fetch the page fresh and reload, once per tab session.
-  if (typeof Prefs === 'undefined' || !document.getElementById('pulseCard')) {
+  if (typeof Prefs === 'undefined' || typeof Models === 'undefined' || !document.getElementById('modelTabs')) {
     try {
       if (!sessionStorage.getItem('skypulse.reloaded')) {
         sessionStorage.setItem('skypulse.reloaded', '1');
@@ -34,7 +34,9 @@
   const P = (k) => Prefs.get(k);
 
   const S = {
-    param: 'temp', range: 'mid', src: 'fc', obs: null,
+    param: 'temp', src: 'fc', obs: null,
+    // timeline chart: model (auto/gfs/ecmwf/icon/all), days back/ahead, forecast-vs-observed overlay and its lead time
+    cv: { model: 'auto', back: 2, ahead: 3, verify: false, lead: 1, ...store.get('chart', {}) }, mx: new Map(),
     loc: null, mode: 'gps', watchId: null,
     t: null, aq: null, source: null,
     lastFetch: 0, nextFetch: Infinity, fetching: false, fetchToken: 0, hzAt: 0,
@@ -676,11 +678,11 @@
       ctx.save();
       ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 1.5; ctx.setLineDash([]);
       ctx.beginPath(); ctx.moveTo(px, a.top + 14); ctx.lineTo(px, a.bottom); ctx.stroke();
-      ctx.fillStyle = '#fff'; ctx.font = '600 11px Inter, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillStyle = '#fff'; ctx.font = '600 11px Inter, sans-serif'; ctx.textAlign = a.right - px < 18 ? 'right' : 'center';
       ctx.fillText('NOW', px, a.top + 9);
       ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.font = '500 10px Inter, sans-serif';
       ctx.textAlign = 'right'; ctx.fillText(chart.$pastLabel || '◂ past', px - 6, a.bottom - 6);
-      ctx.textAlign = 'left'; ctx.fillText('forecast ▸', px + 6, a.bottom - 6);
+      if (a.right - px > 70) { ctx.textAlign = 'left'; ctx.fillText('forecast ▸', px + 6, a.bottom - 6); }
       ctx.restore();
     },
   };
@@ -705,111 +707,249 @@
       })
       .catch((e) => {
         Object.assign(mine, { loading: false, err: e.message });
-        feed('warn', '🛰️', `Couldn't load observed history (${e.message}). The chart shows the forecast instead.`);
+        feed('warn', '🛰️', `Couldn't load observed history (${e.message}).`);
       })
-      .finally(() => { if (S.obs === mine && S.src === 'obs' && S.t) { S.chartAnimate = true; safely('chart', renderChart); } });
+      .finally(() => { if (S.obs === mine && (S.src === 'obs' || S.cv.verify) && S.t) { S.chartAnimate = true; safely('chart', renderChart); } });
   }
-  /** observed values of one variable on the forecast's hourly grid (null where there is none, or in the future) */
-  function obsSeries(k) {
-    const { H } = S.t; const o = S.obs; const out = new Array(H.time.length).fill(null);
-    if (!o || !o.time || !o.vals[k]) return out;
-    const now = Date.now();
-    o.time.forEach((t, j) => {
-      const i = Math.round((t - H.time[0]) / HOUR);
-      if (i >= 0 && i < out.length && t <= now && num(o.vals[k][j])) out[i] = o.vals[k][j];
-    });
-    return out;
+  /* ---------------- forecast models (GFS / ECMWF / ICON) ---------------- */
+  /** one model's hourly series for this place, fetched on first use and refreshed hourly: the latest forecast, or
+   * (lead given) what it said that many days before each past hour. Returns { loading | err | time, vals }. */
+  function modelData(model, lead = 0) {
+    const { lat, lon } = S.t, place = `${r3(lat)},${r3(lon)}`, key = `${place}|${model}|${lead}`;
+    const old = S.mx.get(key);
+    if (old && (old.loading || Date.now() - old.at < (old.err ? 5 : 60) * 60e3)) return old;
+    const mine = { at: Date.now(), loading: true, time: old?.time, vals: old?.vals };   // keep drawing the old copy meanwhile
+    S.mx.set(key, mine);
+    (async () => {
+      let err = null;
+      for (const id of Models.LIST[model].ids) {
+        try {
+          const r = Models.read(await getJSON(lead ? Models.leadURL(r3(lat), r3(lon), lead, id) : Models.forecastURL(r3(lat), r3(lon), model, id), 15000, 1), lead);
+          if (!Models.isEmpty(r)) return Object.assign(mine, r, { loading: false });
+          err = 'no data for this place';
+        } catch (e) { err = e.message; if (!/HTTP 400/.test(err)) break; }  // 400 = unknown id: try the next one
+      }
+      return Object.assign(mine, { loading: false, err });
+    })().finally(() => { if (S.mx.get(key) === mine && S.t) { S.chartAnimate = true; safely('chart', renderChart); } });
+    return mine;
   }
-  function chartNote(obsMode) {
-    const el = $('#chartNote'); if (!el) return;
-    const note = $('#legendNote');
-    if (note) note.innerHTML = obsMode
-      ? '<span class="swatch obs"></span>Observed <span class="swatch now"></span>Now <span class="swatch"></span>Model forecast'
-      : '<span class="swatch past"></span>Past (dashed) <span class="swatch now"></span>Now <span class="swatch fut"></span>Forecast';
-    if (!obsMode) { el.hidden = true; return; }
-    const o = S.obs; el.hidden = false;
-    el.textContent = !o || o.loading ? 'Loading observed history…'
-      : o.err ? `Observed history is unavailable right now (${o.err}); showing the model forecast.`
-      : !o.until ? 'No observed hours are available for this place yet; showing the model forecast.'
-      : `Observed: ECMWF IFS analysis and ERA5 reanalysis via Open-Meteo, which blend station, satellite and balloon observations on a ~9 km grid. Latest hour: ${fmtDay(o.until)} ${fmtHM(o.until)}. Hours after that, and everything ahead, are the model forecast (dashed).`;
+
+  const ERR_WORDS = { temp: ['warm', 'cold'], hum: ['humid', 'dry'], cloud: ['cloudy', 'clear'], wind: ['windy', 'calm'], press: ['high', 'low'] };
+  /** the verification strip: how far each model's forecasts were from the observations in the hours shown */
+  function renderScore(rows, scores) {
+    const el = $('#verifyScore'); el.hidden = !scores;
+    if (!scores) return;
+    const best = rows.length > 1 && S.param !== 'rain' && scores.every(Boolean) ? scores.reduce((a, s, j) => (s.mae < scores[a].mae ? j : a), 0) : -1;
+    const twoDp = S.param === 'press' && prU() === 'inHg';
+    const unit = { temp: isK() ? ' K' : tU(), hum: '%', cloud: '%', wind: ' ' + wU(), press: ' ' + prU() }[S.param];
+    const conv = { temp: dT, wind: cW, press: cPr }[S.param] || ((v) => v);
+    const f = (v) => conv(Math.abs(v)).toFixed(twoDp ? 2 : 1);
+    el.innerHTML = rows.map((r, j) => {
+      const s = scores[j]; let txt;
+      if (!s) txt = r.state;
+      else if (S.param === 'rain') txt = `<b>${fP(s.sumF)} ${pU()}</b> forecast, <b>${fP(s.sumO)} ${pU()}</b> observed`;
+      else {
+        const [hi, lo] = ERR_WORDS[S.param], b = f(s.bias);
+        txt = `off by <b>${f(s.mae)}${unit}</b> on average, ${+b ? `${b}${unit} too ${s.bias > 0 ? hi : lo}` : 'no overall bias'}`;
+      }
+      return `<div><i style="background:${r.color}"></i><span><b>${esc(r.name)}</b> ${txt}</span>${j === best ? '<em>closest</em>' : ''}</div>`;
+    }).join('');
   }
+
+  function chartNote({ obsUsed, verify, missing, trouble }) {
+    const obsMode = S.src === 'obs', sw = (cls, txt) => `<span class="swatch ${cls}"></span>${txt}`;
+    $('#legendNote').innerHTML = verify ? sw('past', `Forecast made ${S.cv.lead} day${S.cv.lead > 1 ? 's' : ''} before`) + sw('now', 'Now')
+      : obsMode ? sw('obs', 'Observed') + sw('now', 'Now') + sw('', 'Model forecast')
+      : sw('past', 'Past (dashed)') + sw('now', 'Now') + sw('fut', 'Forecast');
+    const parts = [...trouble];
+    if (missing.length) parts.push(`${Models.LIST[S.cv.model].name} doesn't provide ${missing.join(', ').toLowerCase()} here.`);
+    if (obsUsed) {
+      const o = S.obs;
+      parts.push(!o || o.loading ? 'Loading observed history…'
+        : o.err ? `Observed history is unavailable right now (${o.err}).`
+        : !o.until ? 'No observed hours are available for this place yet.'
+        : `Observed: ECMWF IFS analysis and ERA5 reanalysis via Open-Meteo, which blend station, satellite and balloon observations on a ~9 km grid. Latest hour: ${fmtDay(o.until)} ${fmtHM(o.until)}.${verify ? ' As it is built with ECMWF\'s own model, it can favour ECMWF slightly.' : ''}`);
+    }
+    const el = $('#chartNote'); el.hidden = !parts.length; el.textContent = parts.join(' ');
+  }
+
+  /** Phones: the plot gets a fixed width per day and scrolls; this copies the drawn axes to the canvases beside it. */
+  const axisPlugin = {
+    id: 'stickyAxes',
+    afterDraw(chart) {
+      if (!chart.$wide) return;
+      const a = chart.chartArea, r = chart.currentDevicePixelRatio;
+      [['#axisL', 0, a.left], ['#axisR', a.right, chart.width - a.right]].forEach(([sel, x, w]) => {
+        const c = $(sel), W = Math.round(w * r), H = chart.canvas.height;
+        c.hidden = W < 2; if (c.hidden) return;
+        if (c.width !== W || c.height !== H) { c.width = W; c.height = H; c.style.width = w + 'px'; }
+        const g = c.getContext('2d'); g.clearRect(0, 0, W, H);
+        // a line at the plot's edge spills over it by a pixel or two: leave that strip out
+        const cut = Math.round(3 * r), from = x ? cut : 0;
+        g.drawImage(chart.canvas, Math.round(x * r) + from, 0, W - cut, H, from, 0, W - cut, H);
+      });
+    },
+  };
+  const crosshairPlugin = {
+    id: 'crosshair',
+    afterDatasetsDraw(chart) {
+      const p = chart.getActiveElements()[0]; if (!p) return;
+      const { ctx, chartArea: a } = chart;
+      ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(p.element.x, a.top); ctx.lineTo(p.element.x, a.bottom); ctx.stroke(); ctx.restore();
+    },
+  };
+  const PX_PER_DAY = 108;     // phones: enough for the daily cycle to read clearly
 
   function renderChart() {
     if (typeof Chart === 'undefined') return;
-    const { H } = S.t; const ni = nowIdx(); const last = H.time.length - 1;
-    const [from, to] = S.range === 'short' ? [ni - 24, ni + 24] : S.range === 'mid' ? [ni - 48, ni + 72] : S.range === 'week' ? [ni - 168, ni + 168] : [0, last];
-    const obsMode = S.src === 'obs';
-    if (obsMode) loadObserved();
-    chartNote(obsMode);
-    const a = clamp(from, 0, last), b = clamp(to, 0, last);
-    const times = H.time.slice(a, b + 1);
+    const { H } = S.t, cv = S.cv, ni = nowIdx(), t0 = H.time[0];
+    const obsMode = S.src === 'obs', verify = cv.verify, all = cv.model === 'all';
+    const models = Models.picked(cv.model), one = models[0];
+    const a = clamp(ni - cv.back * 24, 0, ni);
+    let b = ni + Math.max(1, Math.min(cv.ahead, Models.maxAhead(cv.model)) * 24);
     const relNow = ni - a + clamp((Date.now() - H.time[ni]) / HOUR, 0, 1);
+    const isPast = (i) => i <= relNow;
+    const grid = (time, values) => Models.align(t0 + a * HOUR, b - a + 1, time, values);
     const Pm = PARAMS[S.param];
-    const narrow = ($('#mainChart').parentElement.clientWidth || 800) < 560;
-    const step = (S.range === 'short' ? 6 : S.range === 'mid' ? 12 : 24) * (narrow ? 2 : 1) * (S.range === 'full' ? 2 : 1);
-    // Observed tab: which points are observed (vs. model), per variable key
+    const obsUsed = obsMode || verify;
+    if (obsUsed) loadObserved();
+    const obsOf = (k) => { const o = S.obs, now = Date.now(); return grid(o?.time, o?.vals?.[k]).map((v, i) => (t0 + (a + i) * HOUR <= now ? v : null)); };
+
+    // the latest run of each model shown (Auto is the page's own forecast)
+    const trouble = [], missing = [];
+    const latest = Object.fromEntries(models.map((m) => [m, m === 'auto' ? { time: H.time, vals: H } : modelData(m)]));
+    const report = (d, what) => { if (d.loading && !d.time) trouble.push(`Loading ${what}…`); else if (d.err) trouble.push(`${what} is unavailable right now (${d.err}).`); };
+    models.forEach((m) => report(latest[m], `${Models.LIST[m].name} forecast`));
+
+    const narrow = ($('.chart-wrap').clientWidth || window.innerWidth) < 560;
+    const area = (color, top = 0.32) => (ctx) => {
+      const { chart } = ctx; const ar = chart.chartArea; if (!ar) return 'transparent';
+      const g = chart.ctx.createLinearGradient(0, ar.top, 0, ar.bottom);
+      g.addColorStop(0, hexA(color, top)); g.addColorStop(1, hexA(color, 0)); return g;
+    };
+    const lineStyle = (color, width) => ({ type: 'line', yAxisID: 'y', borderColor: color, borderWidth: width, pointRadius: 0, pointHoverRadius: 4, pointBackgroundColor: color, tension: 0.35, fill: false });
+    // which points are observed, per series (for the tooltip and the line style)
     const obsFlags = {};
+    const main = Pm.series.find((s) => s.k === Models.MAIN[S.param]);
+    // several models, or forecast against observed: one variable, one line per source
+    const compare = all || verify;
+    let datasets, scoreRows = null, scores = null;
 
-    const datasets = Pm.series.map((s) => {
-      const fc = H[s.k].slice(a, b + 1);
-      const isPast = (i) => i <= relNow;
-      let raw = fc, isObs = null;
-      if (obsMode) {
-        if (OBS_VARS[s.k]) {
-          // observed where there is an observation, the model elsewhere (incl. any gap just before now)
-          const ob = obsSeries(s.k).slice(a, b + 1);
-          isObs = ob.map((v) => num(v));
-          raw = fc.map((v, i) => (isObs[i] ? ob[i] : v));
-        } else raw = fc.map((v, i) => (isPast(i) ? null : v)); // e.g. rain chance: a forecast-only quantity
-        obsFlags[s.k] = isObs;
+    if (compare) {
+      const conv = main.conv || ((v) => v), rain = S.param === 'rain';
+      const out = (raw) => raw.map((v) => (num(v) ? conv(v) : null));
+      const ob = obsUsed ? obsOf(main.k) : null;
+      const leads = models.map((m) => { if (!verify) return null; const d = modelData(m, cv.lead); report(d, `${Models.LIST[m].name} past forecast`); return grid(d.time, d.vals?.[main.k]); });
+      datasets = models.map((m, j) => {
+        const now = grid(latest[m].time, latest[m].vals?.[main.k]);
+        const raw = now.map((v, i) => (!isPast(i) ? v : verify ? leads[j][i] : obsMode ? null : v));
+        const color = Models.LIST[m].color || main.color, L = Models.LIST[m];
+        return { ...lineStyle(color, 2.2), label: m === 'auto' ? 'Forecast' : verify && !all ? `${L.name} forecast` : L.name, data: out(raw), order: 1, tension: rain ? 0 : 0.35,
+          ...(!all && !obsMode ? { fill: 'start', backgroundColor: area(color, 0.22) } : {}),
+          segment: {
+            borderDash: (c) => (isPast(c.p1DataIndex) ? [5, 4] : undefined),
+            // the past line is an older forecast than the line ahead: don't join them
+            borderColor: (c) => (verify && isPast(c.p0DataIndex) && !isPast(c.p1DataIndex) ? 'transparent' : undefined),
+          } };
+      });
+      if (ob) {
+        const white = '#f4f7ff';
+        datasets.push(rain ? { type: 'bar', label: 'Observed', data: out(ob), yAxisID: 'y', order: 2, backgroundColor: hexA(white, 0.45), borderColor: white, borderRadius: 2, barPercentage: 1, categoryPercentage: 0.8 }
+          : { ...lineStyle(white, 2.6), label: 'Observed', data: out(ob), order: 0, ...(obsMode ? { fill: 'start', backgroundColor: area(white, 0.14) } : {}) });
       }
-      const data = raw.map((v) => (num(v) ? (s.conv ? s.conv(v) : v) : null));
-      const label = typeof s.label === 'function' ? s.label() : s.label;
-      const solid = (i) => (obsMode ? !!isObs?.[i] : !isPast(i));
-      if (s.type === 'bar') {
-        return { type: 'bar', label, data, yAxisID: s.axis, order: 2, $unit: s.unit,
-          backgroundColor: data.map((_, i) => hexA(s.color, solid(i) ? 0.8 : 0.35)), borderRadius: 2, barPercentage: 1, categoryPercentage: 0.8 };
+      if (verify) {
+        scoreRows = models.map((m, j) => { const d = modelData(m, cv.lead); return { name: m === 'auto' ? 'Forecast' : Models.LIST[m].name, color: Models.LIST[m].color || main.color, state: (d.loading && !d.time) || S.obs?.loading ? 'loading…' : 'has no past forecasts to check here' }; });
+        scores = Models.score(leads, ob);
       }
-      return {
-        type: 'line', label, data, yAxisID: 'y', order: 1,
-        borderColor: s.color, borderWidth: s.width ?? 2.5, pointRadius: 0, pointHoverRadius: 4, pointBackgroundColor: s.color, tension: 0.35,
-        fill: s.fill ? 'start' : false,
-        backgroundColor: (ctx) => {
-          const { chart } = ctx; const ar = chart.chartArea; if (!ar) return 'transparent';
-          const g = chart.ctx.createLinearGradient(0, ar.top, 0, ar.bottom);
-          g.addColorStop(0, hexA(s.color, 0.32)); g.addColorStop(1, hexA(s.color, 0)); return g;
-        },
-        segment: obsMode ? {
-          // solid only between two observed points; model hours are dashed
-          borderDash: (ctx) => (isObs?.[ctx.p0DataIndex] && isObs?.[ctx.p1DataIndex] ? undefined : [5, 4]),
-          borderColor: (ctx) => (isObs?.[ctx.p0DataIndex] && isObs?.[ctx.p1DataIndex] ? undefined : hexA(s.color, 0.6)),
-        } : {
-          borderDash: (ctx) => (ctx.p1DataIndex <= relNow ? [5, 4] : undefined),
-          borderColor: (ctx) => (ctx.p1DataIndex <= relNow ? hexA(s.color, 0.6) : undefined),
-        },
-      };
-    });
+    } else {
+      const src = latest[one];
+      datasets = Pm.series.map((s) => {
+        const fc = grid(src.time, src.vals?.[s.k]);
+        if (one !== 'auto' && src.time && !fc.some(num)) { missing.push(typeof s.label === 'function' ? s.label() : s.label); return null; }
+        let raw = fc, isObs = null;
+        if (obsMode) {
+          if (OBS_VARS[s.k]) {
+            // observed where there is an observation, the model elsewhere (incl. any gap just before now)
+            const ob = obsOf(s.k);
+            isObs = ob.map(num);
+            raw = fc.map((v, i) => (isObs[i] ? ob[i] : v));
+          } else raw = fc.map((v, i) => (isPast(i) ? null : v)); // e.g. rain chance: a forecast-only quantity
+          obsFlags[s.k] = isObs;
+        }
+        const data = raw.map((v) => (num(v) ? (s.conv ? s.conv(v) : v) : null));
+        const label = typeof s.label === 'function' ? s.label() : s.label;
+        const solid = (i) => (obsMode ? !!isObs?.[i] : !isPast(i));
+        if (s.type === 'bar') {
+          return { type: 'bar', label, data, yAxisID: s.axis, order: 2, $unit: s.unit, borderColor: s.color,
+            backgroundColor: data.map((_, i) => hexA(s.color, solid(i) ? 0.8 : 0.35)), borderRadius: 2, barPercentage: 1, categoryPercentage: 0.8 };
+        }
+        const dashed = obsMode ? (c) => !(isObs?.[c.p0DataIndex] && isObs?.[c.p1DataIndex]) : (c) => isPast(c.p1DataIndex);
+        return { ...lineStyle(s.color, s.width ?? 2.5), label, data, order: 1,
+          ...(s.fill ? { fill: 'start', backgroundColor: area(s.color) } : {}),
+          segment: { borderDash: (c) => (dashed(c) ? [5, 4] : undefined), borderColor: (c) => (dashed(c) ? hexA(s.color, 0.6) : undefined) } };
+      }).filter(Boolean);
+    }
+    chartNote({ obsUsed, verify, missing, trouble });
+    renderScore(scoreRows || [], scores);
 
-    const twoDp = Pm.unit() === 'inHg';
+    // end the axis where the data ends (ICON stops after 7.5 days)
+    let end = Math.ceil(relNow);
+    datasets.forEach((d) => { for (let i = d.data.length - 1; i > end; i--) if (num(d.data[i])) { end = i; break; } });
+    if (end > relNow + 1) { b = a + end; datasets.forEach((d) => { d.data.length = end + 1; }); }
+    const times = Array.from({ length: b - a + 1 }, (_, i) => t0 + (a + i) * HOUR);
+
+    // plot width and label spacing
+    const scroll = $('#chartScroll'), clip = scroll.firstElementChild, inner = clip.firstElementChild;
+    const dual = !compare && datasets.some((d) => d.yAxisID === 'y1');
+    const AX_L = 40, AX_R = dual ? 34 : 0;
+    const room = Math.max(200, ($('.chart-wrap').clientWidth || window.innerWidth) - AX_L - AX_R);
+    const plotW = narrow ? Math.max(room, Math.round((times.length / 24) * PX_PER_DAY)) : room;
+    const step = [3, 6, 12, 24, 48].find((h) => (plotW / times.length) * h >= 52) || 72;
+    const keepScroll = S.chart?.$wide ? scroll.scrollLeft : null;
+    if (S.chart) { S.chart.destroy(); S.chart = null; }
+    scroll.classList.toggle('wide', narrow);
+    clip.style.width = inner.style.width = inner.style.left = '';
+    if (narrow) inner.style.width = `${plotW + AX_L + AX_R}px`;
+    else { $('#axisL').hidden = true; $('#axisR').hidden = true; }
+
+    const unit = compare && S.param === 'rain' ? () => pU() + '/h' : Pm.unit;
+    const twoDp = Pm.unit() === 'inHg' || (compare && S.param === 'rain' && (isIn() || isCm()));
+    const tick = { color: 'rgba(228,236,255,.75)', font: { size: narrow ? 12 : 11 } };
+    const fixed = (w) => (narrow ? { afterFit: (s) => { s.width = w; } } : {});
     const scales = {
       x: {
         grid: { color: (ctx) => (ctx.tick && hourOf(times[ctx.tick.value]) === 0 ? 'rgba(255,255,255,.16)' : 'rgba(255,255,255,.05)') },
         ticks: {
-          color: 'rgba(228,236,255,.6)', autoSkip: false, maxRotation: 0,
-          callback: (v) => { const t = times[v]; if (t == null) return null; const h = hourOf(t); if (h % step) return null; if (step > 24 && Math.round(v / 24) % (step / 24)) return null; return h === 0 ? `${fmtDay(t)} ${fmtDate(t).replace(/^\D+\s/, '')}` : fmtH(t); },
+          ...tick, autoSkip: false, maxRotation: 0,
+          callback: (v) => { const t = times[v]; if (t == null) return null; const h = hourOf(t); if (h % Math.min(step, 24)) return null; if (step > 24 && Math.floor((t + (S.t.offset ?? 0)) / (24 * HOUR)) % (step / 24)) return null; return h === 0 ? `${fmtDay(t)} ${fmtDate(t).replace(/^\D+\s/, '')}` : fmtH(t); },
         },
       },
       y: {
-        min: Pm.min, max: Pm.max, grace: Pm.min == null ? '8%' : 0,
+        ...fixed(AX_L),
+        min: compare && S.param === 'rain' ? 0 : Pm.min, max: compare && S.param === 'rain' ? undefined : Pm.max, grace: Pm.min == null ? '8%' : 0,
+        ...(compare && S.param === 'rain' ? { suggestedMax: isIn() ? 0.1 : isCm() ? 0.2 : 2 } : {}),
         grid: { color: 'rgba(255,255,255,.07)' }, border: { display: false },
-        ticks: { color: 'rgba(228,236,255,.6)', maxTicksLimit: 6, callback: (v) => `${twoDp ? v.toFixed(2) : Math.round(v * 10) / 10}${Pm.unit() === '%' ? '%' : ''}` },
-        title: { display: true, text: Pm.unit(), color: 'rgba(228,236,255,.5)' },
+        ticks: { ...tick, maxTicksLimit: 6, callback: (v) => `${twoDp ? v.toFixed(2) : Math.round(v * 10) / 10}${unit() === '%' ? '%' : narrow && S.param === 'temp' && !isK() ? '°' : ''}` },
+        title: { display: !narrow, text: unit(), color: 'rgba(228,236,255,.5)' },
       },
     };
-    if (Pm.series.some((s) => s.axis === 'y1')) {
-      scales.y1 = { position: 'right', min: 0, suggestedMax: isIn() ? 0.1 : isCm() ? 0.2 : 2, grid: { display: false }, border: { display: false },
-        ticks: { color: 'rgba(154,216,255,.7)', maxTicksLimit: 5 }, title: { display: true, text: pU() + '/h', color: 'rgba(154,216,255,.6)' } };
+    if (dual) {
+      scales.y1 = { ...fixed(AX_R), position: 'right', min: 0, suggestedMax: isIn() ? 0.1 : isCm() ? 0.2 : 2, grid: { display: false }, border: { display: false },
+        ticks: { ...tick, color: 'rgba(154,216,255,.8)', maxTicksLimit: 5 }, title: { display: !narrow, text: pU() + '/h', color: 'rgba(154,216,255,.6)' } };
     }
+    const whenTxt = (i) => {
+      const t = times[i], past = t <= Date.now();
+      const tag = compare ? (past ? '  (past)' : '') : !obsMode ? (past ? '  (past)' : '') : Object.values(obsFlags).some((f) => f?.[i]) ? '  (observed)' : past ? '  (model)' : '  (forecast)';
+      return `${fmtDay(t)} ${fmtDate(t)}, ${fmtHM(t)}${tag}`;
+    };
+    const valTxt = (ds, v) => `${num(v) ? (twoDp ? v.toFixed(2) : Math.abs(v) < 10 ? v.toFixed(1) : Math.round(v)) : '–'} ${ds.$unit ? ds.$unit() : unit()}`;
+    // phones: values go to a line above the plot, where the finger doesn't cover them
+    const read = $('#chartRead'); read.hidden = !narrow;
+    read.textContent = `${unit()} · tap for values${plotW > room ? ', swipe for more days' : ''}`;
+    const readout = ({ chart, tooltip }) => {
+      const p = tooltip.opacity ? tooltip.dataPoints : null; if (!p?.length) return;
+      read.innerHTML = `<b>${esc(whenTxt(p[0].dataIndex))}</b><br>` + p.filter((x) => num(x.parsed.y)).map((x) => `${esc(chart.data.datasets[x.datasetIndex].label)} <b>${esc(valTxt(x.dataset, x.parsed.y).replace(/ (?:(°)[CF]|(%))$/, '$1$2'))}</b>`).join(' · ');   // short units, to fit one line
+    };
 
     const config = {
       data: { labels: times.map((t) => `${fmtDay(t)} ${fmtHM(t)}`), datasets },
@@ -818,32 +958,36 @@
         animation: S.chartAnimate ? { duration: 500 } : false,
         interaction: { mode: 'index', intersect: false },
         plugins: {
-          legend: { display: Pm.series.length > 1, labels: { color: 'rgba(228,236,255,.8)', boxWidth: 12, boxHeight: 3, usePointStyle: false, font: { size: 12 } } },
+          legend: { display: false },   // drawn as HTML below, so it stays put when the plot scrolls
           tooltip: {
+            enabled: !narrow, ...(narrow ? { external: readout } : {}),
             backgroundColor: 'rgba(10,16,34,.94)', borderColor: 'rgba(255,255,255,.15)', borderWidth: 1, padding: 10, titleColor: '#fff', bodyColor: 'rgba(228,236,255,.9)',
-            callbacks: {
-              title: (items) => {
-                const i = items[0].dataIndex; const t = times[i];
-                const tag = !obsMode ? (t <= Date.now() ? '  (past)' : '')
-                  : Object.values(obsFlags).some((f) => f?.[i]) ? '  (observed)' : t <= Date.now() ? '  (model)' : '  (forecast)';
-                return `${fmtDay(t)} ${fmtDate(t)}, ${fmtHM(t)}${tag}`;
-              },
-              label: (it) => { const u = it.dataset.$unit ? it.dataset.$unit() : Pm.unit(); const v = it.parsed.y; return ` ${it.dataset.label}: ${num(v) ? (twoDp ? v.toFixed(2) : Math.abs(v) < 10 ? v.toFixed(1) : Math.round(v)) : '–'} ${u}`; },
-            },
+            callbacks: { title: (items) => whenTxt(items[0].dataIndex), label: (it) => ` ${it.dataset.label}: ${valTxt(it.dataset, it.parsed.y)}` },
           },
         },
         scales,
       },
-      plugins: [nowLinePlugin],
+      plugins: [nowLinePlugin, crosshairPlugin, axisPlugin],
     };
 
-    if (S.chart) S.chart.destroy();
     Chart.defaults.font.family = "'Inter', system-ui, sans-serif";
-    S.chart = new Chart($('#mainChart'), { type: 'line', ...config });
-    S.chart.$nowPos = relNow;
-    S.chart.$pastLabel = obsMode ? '◂ observed' : null;
-    S.chart.draw();
+    const c = S.chart = new Chart($('#mainChart'), { type: 'line', ...config });
+    c.$nowPos = relNow; c.$vw = window.innerWidth; c.$wide = narrow;
+    c.$pastLabel = obsMode && !compare ? '◂ observed' : null;
+    if (narrow) {
+      const ar = c.chartArea;
+      clip.style.width = `${ar.right - ar.left}px`; inner.style.left = `${-ar.left}px`;
+      // start with now in view: mostly the days ahead, or mostly the past when checking forecasts
+      const span = `${cv.back}|${cv.ahead}|${verify}|${S.src}|${cv.model}`;
+      scroll.scrollLeft = keepScroll != null && S.chartSpan === span ? keepScroll : c.scales.x.getPixelForValue(relNow) - ar.left - room * (verify || obsMode ? 0.85 : 0.3);
+      S.chartSpan = scroll.clientWidth ? span : null;   // drawn in a hidden tab: nothing could be scrolled yet
+    }
+    c.draw();
     S.chartAnimate = false;
+
+    const lg = $('#chartLegend');
+    lg.hidden = datasets.length < 2;
+    lg.innerHTML = datasets.map((d, i) => `<button data-i="${i}" aria-pressed="true"><i style="background:${d.borderColor}"></i>${esc(d.label)}</button>`).join('');
   }
 
   function renderHourly() {
@@ -1713,7 +1857,7 @@
     // a GPS fix has no name yet: reuse one saved for this spot instead of asking the reverse geocoder again
     if (!loc.name && hasCache()) { const p = WxCache.place(loc.lat, loc.lon); if (p) Object.assign(loc, p); }
     S.loc = loc;
-    if (changedPlace) { S.prevSnap = null; S.prevPulse = null; S.hz = null; S.announced.clear(); S.chartAnimate = true; S.obs = null; }
+    if (changedPlace) { S.prevSnap = null; S.prevPulse = null; S.hz = null; S.announced.clear(); S.chartAnimate = true; S.obs = null; S.mx.clear(); }
     if (why) feed('info', loc.source === 'gps' ? '📍' : '🔎', why);
     renderStatus();
     refresh('location');
@@ -1866,14 +2010,44 @@
   });
   $('#srcTabs').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    S.src = b.dataset.s; setSeg('#srcTabs', 's', S.src);
-    document.querySelectorAll('#srcTabs button').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.s === S.src)));
+    S.src = b.dataset.s; chartControls();
     S.chartAnimate = true; if (S.t) renderChart();
   });
-  $('#rangeTabs').addEventListener('click', (e) => {
-    const b = e.target.closest('button'); if (!b) return;
-    S.range = b.dataset.r; setSeg('#rangeTabs', 'r', S.range); S.chartAnimate = true; if (S.t) renderChart();
+  /** bring the chart's controls in line with S.cv / S.src */
+  function chartControls() {
+    const cv = S.cv;
+    // saved choices may come from another version: fall back to something valid
+    if (cv.model !== 'all' && !Models.LIST[cv.model]) cv.model = 'auto';
+    if (!Models.BACK.includes(cv.back)) cv.back = 2;
+    if (!Models.LEADS.includes(cv.lead)) cv.lead = 1;
+    if (!num(cv.ahead)) cv.ahead = 3;
+    const days = (n) => `${n} day${n === 1 ? '' : 's'}`, fill = (sel, list, val, txt) => { $(sel).innerHTML = list.map((n) => `<option value="${n}"${n === val ? ' selected' : ''}>${txt(n)}</option>`).join(''); };
+    const ahead = Models.aheadOptions(cv.model);
+    fill('#backSel', Models.BACK, cv.back, days);
+    // a longer range than this model reaches shows as its limit, and comes back with a longer-range model
+    fill('#aheadSel', ahead, ahead.filter((d) => d <= cv.ahead).at(-1) ?? 0, (n) => (n ? days(n) : 'none'));
+    fill('#leadSel', Models.LEADS, cv.lead, (n) => `${days(n)} before`);
+    setSeg('#modelTabs', 'm', cv.model); setSeg('#srcTabs', 's', S.src);
+    document.querySelectorAll('#modelTabs button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.m === cv.model)));
+    document.querySelectorAll('#srcTabs button').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.s === S.src)));
+    const v = $('#verifyBtn');
+    v.textContent = S.src === 'obs' ? 'Overlay past forecast' : 'Overlay observed';
+    v.classList.toggle('on', !!cv.verify); v.setAttribute('aria-pressed', String(!!cv.verify));
+    $('#leadWrap').hidden = !cv.verify;
+  }
+  const setChart = (patch) => { Object.assign(S.cv, patch); store.set('chart', S.cv); chartControls(); S.chartAnimate = true; if (S.t) renderChart(); };
+  $('#modelTabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setChart({ model: b.dataset.m }); });
+  $('#verifyBtn').addEventListener('click', () => setChart({ verify: !S.cv.verify }));
+  $('#backSel').addEventListener('change', (e) => setChart({ back: +e.target.value }));
+  $('#aheadSel').addEventListener('change', (e) => setChart({ ahead: +e.target.value }));
+  $('#leadSel').addEventListener('change', (e) => setChart({ lead: +e.target.value }));
+  $('#chartLegend').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b || !S.chart) return;
+    const on = !S.chart.isDatasetVisible(+b.dataset.i);
+    S.chart.setDatasetVisibility(+b.dataset.i, on); S.chart.update();
+    b.classList.toggle('off', !on); b.setAttribute('aria-pressed', String(on));
   });
+  chartControls();
   $('#refreshBtn').addEventListener('click', () => refresh('manual'));
   $('#locateBtn').addEventListener('click', () => {
     if (S.mode === 'gps' && S.loc?.source === 'gps') {
@@ -1919,6 +2093,7 @@
   let resizeTimer;
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
+    if (S.chart && S.chart.$vw !== window.innerWidth) setTimeout(() => { if (S.t && S.chart?.$vw !== window.innerWidth) safely('chart', renderChart); }, 200); // e.g. phone turned sideways
     resizeTimer = setTimeout(() => { ST.key = null; updateSunTracker(); MT.key = null; updateMoonTracker(); }, 200); // sun/moon SVGs are sized in real pixels
   });
 
