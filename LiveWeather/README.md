@@ -16,6 +16,7 @@ A static site: plain HTML, CSS and JavaScript, with no build step. Chart.js, Lea
 | `hazards.js` | `Hazards`: cyclone threat analysis, coastline/marine probes, official and derived warnings, feed sanitising, the storm detail card, `localAgency()`, and geometry helpers (`Hazards.lib`). |
 | `storms.js` | `Storms`: the cyclone tracker (world map, layers, forecast slider, full screen, storm list, intensity chart). |
 | `fx.js` | `FX`: canvas precipitation and storm effects, with full, lite or off quality. |
+| `models.js` | `Models`: the forecast models in the timeline chart (ids, ranges, request URLs) and the forecast-against-observed scores: mean absolute error and bias, over the hours every shown model has. No DOM access, unit-tested in `../tests/models.test.mjs`. |
 | `sun.js` | `Solar`: solar position and sun-event maths (NOAA Solar Calculator equations, after Meeus), and `Solar.year()` for the year chart and its markers. Pure functions with no DOM access, unit-tested in `../tests/sun.test.mjs`. |
 | `moon.js` | `Lunar`: Moon position, rise/set, phases, distance and the lit side's tilt (main terms of the published lunar theory). Pure functions, unit-tested in `../tests/moon.test.mjs`. |
 | `sky.js` | `Sky.describe()`: the *Sky colour* tile. A rule-based estimate of the sky's colour and shade from cloud at each level, aerosols, dust, humidity through the column and the sun's height. |
@@ -48,7 +49,9 @@ Three requests run in parallel on every network refresh. Air quality and reverse
 | Request | Endpoint | Notes |
 |---|---|---|
 | Forecast | `api.open-meteo.com/v1/forecast` | `timezone=auto`, `timeformat=unixtime`, `past_days=7`, `forecast_days=14`. Returns `current`, 18 `hourly` variables (plus relative humidity at 850, 700, 500 and 300 hPa for the sky tile) and `daily`. `minutely_15` has `forecast_minutely_15=96`, `past_minutely_15=4`: all 12 variables in the US/Europe, precipitation elsewhere. |
-| Observed history | `archive-api.open-meteo.com/v1/archive` | Only when the chart's **Observed** tab is opened; once per place, refreshed hourly. Default best-match model (ECMWF IFS analysis, no delay, plus ERA5/ERA5-Land, 5-day delay), from the local date 7 days back to today. Hours not yet published come back `null`; the chart uses the model forecast there (dashed) and names the latest observed hour. |
+| Observed history | `archive-api.open-meteo.com/v1/archive` | Only when the chart's **Observed** tab or overlay is used; once per place, refreshed hourly. Default best-match model (ECMWF IFS analysis, no delay, plus ERA5/ERA5-Land, 5-day delay), from the local date 7 days back to today. Hours not yet published come back `null`; the Observed tab uses the model forecast there (dashed) and names the latest observed hour. |
+| Forecast models | `api.open-meteo.com/v1/forecast?models=…` | Only when **GFS**, **ECMWF**, **ICON** or **All 3** is picked in the timeline chart; one request per model, refreshed hourly. `past_days=7`, `forecast_days` 16 / 15 / 8. If an id is refused (HTTP 400) or empty, the next id in `models.js` is tried. |
+| Past forecasts | `previous-runs-api.open-meteo.com/v1/forecast` | Only when the forecast/observed overlay is on; one request per model and lead time. `<variable>_previous_dayN` is what the model said N×24 h before each hour. The forecast API's own `past_days` are stitched from each run's first hours, so they would make every model look better than it was. |
 | Air quality | `air-quality-api.open-meteo.com/v1/air-quality` | `us_aqi`, `pm2_5`, `pm10`, plus `aerosol_optical_depth` and `dust` for the sky tile. If the extra fields are refused (HTTP 400), the plain request is repeated. |
 | Place name | `api.bigdatacloud.net/data/reverse-geocode-client` | Only for GPS fixes without a saved name; searched cities already have names |
 
@@ -350,6 +353,7 @@ The settings button (sliders icon) in the top bar opens a sheet (keyboard: focus
 Everything is in `localStorage`, wrapped in try/catch, and never uploaded:
 - `skypulse.settings`: preferences;
 - `skypulse.tab`: the last tab;
+- `skypulse.chart`: the timeline chart's model, range and overlay;
 - `skypulse.lastLoc`: the last place;
 - `skypulse.lastGps`: the last GPS fix (~110 m), used at launch instead of a permission prompt;
 - `skypulse.wxc.*`: the weather cache;

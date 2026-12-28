@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <!-- Only our own files may run; data may be fetched from the listed weather/alert APIs only. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://server.arcgisonline.com https://www.gdacs.org https://gdacs.org; font-src 'self'; connect-src 'self' https://api.open-meteo.com https://archive-api.open-meteo.com https://air-quality-api.open-meteo.com https://geocoding-api.open-meteo.com https://marine-api.open-meteo.com https://api.bigdatacloud.net https://api.weather.gov https://data.weather.gov.hk; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://server.arcgisonline.com https://www.gdacs.org https://gdacs.org; font-src 'self'; connect-src 'self' https://api.open-meteo.com https://archive-api.open-meteo.com https://previous-runs-api.open-meteo.com https://air-quality-api.open-meteo.com https://geocoding-api.open-meteo.com https://marine-api.open-meteo.com https://api.bigdatacloud.net https://api.weather.gov https://data.weather.gov.hk; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
   <title>SkyPulse · Live Weather</title>
   <meta name="description" content="Live weather for your exact location: past, present and future conditions, a Pulse Advisor that tells you what to wear or whether to stay in, a live tropical-cyclone tracker and local warnings." />
@@ -17,7 +17,7 @@
   <link rel="apple-touch-icon" href="icons/icon-180.png" />
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
-  <link rel="stylesheet" href="styles.css?v=21" />
+  <link rel="stylesheet" href="styles.css?v=22" />
 </head>
 <body class="scene-clear-day">
   <div class="sky" aria-hidden="true"></div>
@@ -174,20 +174,38 @@
           <button data-p="press">Pressure</button>
         </div>
       </div>
-      <div class="chart-legend-row">
+      <div class="chart-ctl">
+        <div class="seg small" id="modelTabs" role="group" aria-label="Forecast model">
+          <button data-m="auto" title="Open-Meteo's best model for this place">Auto</button>
+          <button data-m="gfs" title="NOAA GFS, up to 16 days">GFS</button>
+          <button data-m="ecmwf" title="ECMWF IFS, up to 15 days">ECMWF</button>
+          <button data-m="icon" title="DWD ICON, up to 7 days">ICON</button>
+          <button data-m="all" title="GFS, ECMWF and ICON side by side">All 3</button>
+        </div>
+        <div class="chart-sel">
+          <label>Back <select id="backSel"></select></label>
+          <label>Ahead <select id="aheadSel"></select></label>
+        </div>
+      </div>
+      <div class="chart-ctl">
         <div class="seg small" id="srcTabs" role="tablist" aria-label="Data shown for past hours">
           <button data-s="fc" class="active" role="tab" aria-selected="true">Forecast</button>
           <button data-s="obs" role="tab" aria-selected="false">Observed</button>
         </div>
-        <div class="seg small" id="rangeTabs" role="group" aria-label="Time range">
-          <button data-r="short">±24 h</button>
-          <button data-r="mid" class="active">−2 d / +3 d</button>
-          <button data-r="week">±7 d</button>
-          <button data-r="full">−7 d / +14 d</button>
-        </div>
-        <div class="legend-note" id="legendNote"><span class="swatch past"></span>Past (dashed) <span class="swatch now"></span>Now <span class="swatch fut"></span>Forecast</div>
+        <button class="chip small" id="verifyBtn" aria-pressed="false">Overlay observed</button>
+        <label class="chart-sel" id="leadWrap" hidden>Forecast made <select id="leadSel"></select></label>
       </div>
-      <div class="chart-wrap"><canvas id="mainChart" aria-label="Weather timeline chart"></canvas></div>
+      <div class="verify" id="verifyScore" hidden></div>
+      <div class="chart-legend-row">
+        <div class="chart-legend" id="chartLegend"></div>
+        <div class="legend-note" id="legendNote"></div>
+      </div>
+      <div class="chart-read" id="chartRead" aria-live="polite" hidden></div>
+      <div class="chart-wrap">
+        <canvas class="chart-axis" id="axisL" aria-hidden="true" hidden></canvas>
+        <div class="chart-scroll" id="chartScroll"><div class="chart-clip"><div class="chart-inner"><canvas id="mainChart" aria-label="Weather timeline chart"></canvas></div></div></div>
+        <canvas class="chart-axis" id="axisR" aria-hidden="true" hidden></canvas>
+      </div>
       <p class="muted small chart-note" id="chartNote" hidden></p>
     </section>
 
@@ -379,20 +397,21 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="guard.js?v=21"></script>
+  <script src="guard.js?v=22"></script>
   <script src="vendor/chartjs/chart.umd.js"></script>
   <script src="vendor/leaflet/leaflet.js"></script>
-  <script src="icons.js?v=21"></script>
-  <script src="settings.js?v=21"></script>
-  <script src="cache.js?v=21"></script>
-  <script src="fx.js?v=21"></script>
-  <script src="sun.js?v=21"></script>
-  <script src="moon.js?v=21"></script>
-  <script src="pulse.js?v=21"></script>
-  <script src="sky.js?v=21"></script>
-  <script src="hazards.js?v=21"></script>
-  <script src="storms.js?v=21"></script>
-  <script src="stations.js?v=21"></script>
-  <script src="app.js?v=21"></script>
+  <script src="icons.js?v=22"></script>
+  <script src="settings.js?v=22"></script>
+  <script src="cache.js?v=22"></script>
+  <script src="fx.js?v=22"></script>
+  <script src="sun.js?v=22"></script>
+  <script src="moon.js?v=22"></script>
+  <script src="pulse.js?v=22"></script>
+  <script src="sky.js?v=22"></script>
+  <script src="hazards.js?v=22"></script>
+  <script src="storms.js?v=22"></script>
+  <script src="stations.js?v=22"></script>
+  <script src="models.js?v=22"></script>
+  <script src="app.js?v=22"></script>
 </body>
 </html>
